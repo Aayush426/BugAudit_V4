@@ -1,0 +1,2394 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>BugAudit Security Report — SCAN-B94814EB8F</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600;700&family=Syne:wght@400;600;700;800&family=Manrope:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+:root {
+  --bg:       #f0f2f5;
+  --surface:  #ffffff;
+  --surface2: #f7f8fa;
+  --surface3: #eef0f4;
+  --border:   #e2e5ea;
+  --border2:  #cdd1d9;
+  --text1:    #0d1117;
+  --text2:    #2d3748;
+  --text3:    #5a6478;
+  --text4:    #8b95a8;
+  --blue:     #1d56d8;
+  --blue-bg:  #eef3ff;
+  --blue-bdr: #b8ccff;
+  --cyan:     #0a85a0;
+  --cyan-bg:  #e8fafc;
+  --red:      #c8231f;
+  --red-bg:   #fff0f0;
+  --red-bdr:  #ffc8c8;
+  --orange:   #c4620a;
+  --orange-bg:#fff7ee;
+  --orange-bdr:#ffd4a0;
+  --yellow:   #a87800;
+  --yellow-bg:#fffaeb;
+  --yellow-bdr:#ffe080;
+  --green:    #127a3d;
+  --green-bg: #edfaf4;
+  --green-bdr:#a3e5c0;
+  --purple:   #6d29e0;
+  --purple-bg:#f3eeff;
+  --purple-bdr:#c9a8f8;
+  --snyk:     #4a1fd0;
+  --snyk-bg:  #f0ebff;
+  --snyk-bdr: #c4a8ff;
+  --osv:      #0a7c4e;
+  --osv-bg:   #e8faf4;
+  --osv-bdr:  #8fd9bc;
+  --mono:  'JetBrains Mono', monospace;
+  --sans:  'Syne', sans-serif;
+  --body:  'Manrope', sans-serif;
+  --radius-xs: 5px; --radius-sm: 7px; --radius: 10px;
+  --radius-lg: 14px; --radius-xl: 18px;
+  --shadow-xs: 0 1px 2px rgba(0,0,0,0.05);
+  --shadow-sm: 0 1px 4px rgba(0,0,0,0.06), 0 1px 2px rgba(0,0,0,0.04);
+  --shadow:    0 3px 10px rgba(0,0,0,0.07), 0 1px 3px rgba(0,0,0,0.04);
+  --shadow-lg: 0 8px 24px rgba(0,0,0,0.09), 0 2px 6px rgba(0,0,0,0.05);
+  --max-w: 1100px;
+}
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+html { scroll-behavior: smooth; }
+body { background: var(--bg); color: var(--text1); font-family: var(--body);
+  font-size: 13.5px; line-height: 1.6; -webkit-font-smoothing: antialiased; }
+@media print { .no-print { display: none !important; } body { background: #fff; }
+  .card { box-shadow: none !important; border: 1px solid #e2e5ea !important; } }
+
+.container { max-width: var(--max-w); margin: 0 auto; padding: 0 28px; }
+
+/* TOPBAR */
+.topbar { position: sticky; top: 0; z-index: 100; background: rgba(255,255,255,0.95);
+  backdrop-filter: blur(14px); border-bottom: 1px solid var(--border); padding: 11px 28px;
+  display: flex; align-items: center; justify-content: space-between; box-shadow: var(--shadow-xs); }
+.logo { display: flex; align-items: center; gap: 9px; font-family: var(--sans);
+  font-weight: 800; font-size: 15px; letter-spacing: -0.02em; color: var(--text1); }
+.logo-mark { width: 32px; height: 32px; border-radius: 8px; background: var(--surface);
+  border: 1px solid var(--border); display: flex; align-items: center; justify-content: center;
+  padding: 2px; box-shadow: var(--shadow-xs); }
+.topbar-right { display: flex; align-items: center; gap: 8px; }
+.btn { padding: 6px 14px; border-radius: var(--radius-sm); font-size: 11px; font-family: var(--mono);
+  font-weight: 600; cursor: pointer; letter-spacing: 0.04em; border: none; transition: all 0.15s; }
+.btn-ghost { background: transparent; border: 1px solid var(--border2); color: var(--text3); }
+.btn-ghost:hover { background: var(--surface2); }
+.nav-dots { display: flex; gap: 5px; }
+.nav-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--border2);
+  border: none; cursor: pointer; transition: background 0.2s, transform 0.2s; }
+.nav-dot.active { background: var(--blue); transform: scale(1.2); }
+
+/* SECTIONS */
+.page-section { padding: 52px 0; }
+.page-section.alt { background: var(--surface2); }
+.page-section.white { background: var(--surface); }
+.section-divider { height: 1px; background: var(--border); margin: 0; }
+
+/* TYPOGRAPHY */
+.section-label { font-family: var(--mono); font-size: 9.5px; font-weight: 700;
+  letter-spacing: 0.18em; color: var(--blue); text-transform: uppercase; margin-bottom: 8px;
+  display: flex; align-items: center; gap: 8px; }
+.section-label::before { content: ''; width: 16px; height: 2px; background: var(--blue); border-radius: 2px; }
+.page-title { font-family: var(--sans); font-size: 24px; font-weight: 800;
+  letter-spacing: -0.025em; color: var(--text1); margin-bottom: 5px; }
+.page-desc { font-size: 13px; color: var(--text3); margin-bottom: 28px;
+  max-width: 580px; line-height: 1.65; }
+
+/* CARDS */
+.card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-lg);
+  overflow: hidden; box-shadow: var(--shadow-sm); transition: box-shadow 0.2s; }
+.card:hover { box-shadow: var(--shadow); }
+.card-header { padding: 14px 20px; border-bottom: 1px solid var(--border);
+  display: flex; align-items: center; justify-content: space-between; background: var(--surface2); }
+.card-title { font-family: var(--sans); font-size: 12px; font-weight: 700;
+  color: var(--text1); letter-spacing: 0.01em; }
+.card-body { padding: 20px; }
+
+/* COVER */
+.cover { padding: 52px 0 44px; position: relative; overflow: hidden; }
+.cover::before { content: ''; position: absolute; top: -80px; right: -120px; width: 420px;
+  height: 420px; background: radial-gradient(circle, rgba(29,86,216,0.06) 0%, transparent 70%);
+  pointer-events: none; }
+.cover::after { content: ''; position: absolute; bottom: -40px; left: -60px; width: 300px;
+  height: 300px; background: radial-gradient(circle, rgba(10,133,160,0.04) 0%, transparent 70%);
+  pointer-events: none; }
+.cover-kicker { font-family: var(--mono); font-size: 9.5px; letter-spacing: 0.18em;
+  color: var(--text4); text-transform: uppercase; margin-bottom: 14px;
+  display: flex; align-items: center; gap: 8px; }
+.cover-kicker::before { content: ''; width: 14px; height: 1px; background: var(--text4); }
+.cover-title { font-family: var(--sans); font-size: 40px; font-weight: 800; line-height: 1.08;
+  letter-spacing: -0.03em; color: var(--text1); margin-bottom: 5px; }
+.cover-title span { color: var(--blue); }
+.cover-sub { font-size: 13.5px; color: var(--text3); margin-bottom: 28px;
+  max-width: 480px; line-height: 1.65; }
+
+/* COVER META */
+.cover-meta-grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 1px;
+  background: var(--border); border: 1px solid var(--border); border-radius: var(--radius-lg);
+  overflow: hidden; margin-bottom: 28px; max-width: 800px; box-shadow: var(--shadow-sm); }
+.cover-meta-item { background: var(--surface); padding: 14px 18px; }
+.cmi-label { font-family: var(--mono); font-size: 8.5px; letter-spacing: 0.14em;
+  color: var(--text4); text-transform: uppercase; margin-bottom: 5px; font-weight: 600; }
+.cmi-val { font-family: var(--mono); font-size: 11.5px; color: var(--text1); font-weight: 700; word-break: break-all; }
+
+/* SCORE */
+.score-section { display: flex; align-items: center; gap: 24px; margin-bottom: 28px;
+  background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-lg);
+  padding: 20px 24px; max-width: 420px; box-shadow: var(--shadow-sm); }
+.ring-wrap { position: relative; width: 90px; height: 90px; flex-shrink: 0; }
+.ring-wrap canvas { position: absolute; top: 0; left: 0; }
+.ring-center { position: absolute; inset: 0; display: flex; flex-direction: column;
+  align-items: center; justify-content: center; }
+.ring-num { font-family: var(--sans); font-size: 22px; font-weight: 800; color: var(--text1); line-height: 1; }
+.ring-label { font-family: var(--mono); font-size: 7.5px; color: var(--text4);
+  letter-spacing: 0.12em; margin-top: 2px; font-weight: 600; }
+.score-info-title { font-family: var(--mono); font-size: 10px; font-weight: 600;
+  color: var(--text3); margin-bottom: 3px; letter-spacing: 0.04em; }
+.score-big { font-family: var(--sans); font-size: 22px; font-weight: 800; color: var(--text1); margin-bottom: 8px; }
+.sla-badge { display: inline-flex; align-items: center; gap: 6px; border-radius: 99px;
+  padding: 4px 11px; font-family: var(--mono); font-size: 9.5px; font-weight: 700; letter-spacing: 0.05em; }
+.sla-pass { background: var(--green-bg); border: 1px solid var(--green-bdr); color: var(--green); }
+.sla-fail { background: var(--red-bg); border: 1px solid var(--red-bdr); color: var(--red); }
+.pulse { width: 6px; height: 6px; border-radius: 50%; animation: pulse 2s infinite; flex-shrink: 0; }
+.pulse-red { background: var(--red); }
+.pulse-green { background: var(--green); }
+@keyframes pulse { 0%, 100% { opacity: 1; transform: scale(1); } 50% { opacity: .4; transform: scale(1.5); } }
+
+/* STAT ROW */
+.stat-row { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-bottom: 20px; }
+.stat-card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-lg);
+  padding: 16px 18px 14px; position: relative; overflow: hidden; box-shadow: var(--shadow-sm);
+  transition: box-shadow 0.2s, transform 0.15s; }
+.stat-card:hover { box-shadow: var(--shadow); transform: translateY(-1px); }
+.stat-card::after { content: ''; position: absolute; bottom: 0; left: 0; right: 0; height: 2.5px;
+  background: var(--accent, var(--blue)); border-radius: 0 0 var(--radius-lg) var(--radius-lg); }
+.stat-card[data-accent=red]::after    { --accent: var(--red); }
+.stat-card[data-accent=orange]::after { --accent: var(--orange); }
+.stat-card[data-accent=blue]::after   { --accent: var(--blue); }
+.stat-card[data-accent=green]::after  { --accent: var(--green); }
+.stat-card[data-accent=purple]::after { --accent: var(--purple); }
+.stat-card[data-accent=yellow]::after { --accent: var(--yellow); }
+.stat-card[data-accent=snyk]::after   { --accent: var(--snyk); }
+.stat-card[data-accent=osv]::after    { --accent: var(--osv); }
+.sc-label { font-family: var(--mono); font-size: 8.5px; letter-spacing: 0.14em;
+  color: var(--text4); text-transform: uppercase; margin-bottom: 8px; font-weight: 600; }
+.sc-num { font-family: var(--sans); font-size: 30px; font-weight: 800; color: var(--text1);
+  line-height: 1; margin-bottom: 3px; }
+.sc-tag { font-family: var(--mono); font-size: 9.5px; font-weight: 600; }
+
+/* QG BANNER */
+.qg-banner { border-radius: var(--radius-lg); padding: 16px 22px; display: flex;
+  align-items: center; justify-content: space-between; margin-bottom: 20px; box-shadow: var(--shadow-sm); }
+.qg-fail { background: var(--red-bg); border: 1px solid var(--red-bdr); }
+.qg-pass { background: var(--green-bg); border: 1px solid var(--green-bdr); }
+.qg-label { font-family: var(--mono); font-size: 9.5px; letter-spacing: 0.12em;
+  color: var(--text4); text-transform: uppercase; margin-bottom: 3px; font-weight: 600; }
+.qg-status { font-family: var(--sans); font-size: 18px; font-weight: 800; }
+
+/* SEVERITY BADGES */
+.sev-chip { font-family: var(--mono); font-size: 8.5px; font-weight: 700; padding: 4px 9px;
+  border-radius: var(--radius-sm); text-align: center; letter-spacing: 0.07em; }
+.sev-critical { background: var(--red-bg);    color: var(--red);    border: 1px solid var(--red-bdr); }
+.sev-high     { background: var(--orange-bg); color: var(--orange); border: 1px solid var(--orange-bdr); }
+.sev-medium   { background: var(--yellow-bg); color: var(--yellow); border: 1px solid var(--yellow-bdr); }
+.sev-low      { background: var(--blue-bg);   color: var(--blue);   border: 1px solid var(--blue-bdr); }
+.sev-unknown  { background: var(--surface2);  color: var(--text4);  border: 1px solid var(--border2); }
+
+.badge { font-family: var(--mono); font-size: 8.5px; font-weight: 700; padding: 3px 8px;
+  border-radius: var(--radius-xs); letter-spacing: 0.05em; }
+.badge-pass   { background: var(--green-bg);  color: var(--green);  border: 1px solid var(--green-bdr); }
+.badge-fail   { background: var(--red-bg);    color: var(--red);    border: 1px solid var(--red-bdr); }
+.badge-skip   { background: var(--surface2);  color: var(--text4);  border: 1px solid var(--border2); }
+.badge-blue   { background: var(--blue-bg);   color: var(--blue);   border: 1px solid var(--blue-bdr); }
+.badge-purple { background: var(--purple-bg); color: var(--purple); border: 1px solid var(--purple-bdr); }
+.badge-snyk   { background: var(--snyk-bg);   color: var(--snyk);   border: 1px solid var(--snyk-bdr); }
+.badge-osv    { background: var(--osv-bg);    color: var(--osv);    border: 1px solid var(--osv-bdr); }
+
+/* SEV BREAKDOWN */
+.sev-row { display: grid; grid-template-columns: 86px 1fr 44px; align-items: center;
+  gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--border); }
+.sev-row:last-child { border-bottom: none; }
+.sev-bar-track { height: 5px; background: var(--bg); border-radius: 3px; overflow: hidden; }
+.sev-bar-fill  { height: 5px; border-radius: 3px; transition: width 0.6s ease; }
+.sev-count { font-family: var(--mono); font-size: 12px; font-weight: 700; text-align: right; }
+
+/* DIST BARS */
+.dist-grid { display: grid; grid-template-columns: 140px 1fr 60px; gap: 10px; align-items: center; margin-bottom: 10px; }
+.dist-label { font-family: var(--mono); font-size: 9.5px; color: var(--text3); font-weight: 600; }
+.dist-track { height: 6px; background: var(--bg); border-radius: 4px; overflow: hidden; }
+.dist-fill  { height: 6px; border-radius: 4px; transition: width 0.6s ease; }
+.dist-count { font-family: var(--mono); font-size: 9.5px; color: var(--text4); text-align: right; font-weight: 600; }
+
+/* METRICS TABLE */
+.metrics-table { width: 100%; border-collapse: collapse; }
+.metrics-table tr { border-bottom: 1px solid var(--border); }
+.metrics-table tr:last-child { border-bottom: none; }
+.metrics-table td { padding: 10px 0; font-size: 12.5px; }
+.metrics-table td:first-child { color: var(--text3); width: 55%; }
+.metrics-table td:last-child { font-family: var(--mono); font-weight: 700; color: var(--text1); text-align: right; }
+
+/* ISSUES TABLE */
+.issues-table { width: 100%; border-collapse: collapse; }
+.issues-table th { background: var(--text1); color: white; font-family: var(--mono);
+  font-size: 8.5px; font-weight: 700; padding: 9px 12px; text-align: left;
+  letter-spacing: 0.08em; white-space: nowrap; }
+.issues-table td { padding: 9px 12px; font-size: 11.5px; border-bottom: 1px solid var(--border); vertical-align: top; }
+.issues-table tr:last-child td { border-bottom: none; }
+.issues-table tr:nth-child(even) td { background: var(--surface2); }
+.issues-table td.mono { font-family: var(--mono); font-size: 10px; color: var(--blue); word-break: break-all; }
+.issues-table td.msg  { font-size: 11px; color: var(--text2); line-height: 1.5; max-width: 280px; }
+.issues-table td.file { font-family: var(--mono); font-size: 9.5px; color: var(--text3); word-break: break-all; max-width: 180px; }
+.issues-table td.ver  { font-family: var(--mono); font-size: 10px; }
+
+/* EXPLOIT BADGE */
+.exploit-badge { font-family: var(--mono); font-size: 8px; font-weight: 700; padding: 2px 6px;
+  border-radius: var(--radius-xs); letter-spacing: 0.04em; background: var(--red-bg);
+  color: var(--red); border: 1px solid var(--red-bdr); }
+.exploit-badge.low { background: var(--yellow-bg); color: var(--yellow); border-color: var(--yellow-bdr); }
+.exploit-badge.no  { background: var(--surface2); color: var(--text4); border-color: var(--border2); }
+
+/* FEED BOX */
+.feed-box { background: #0d1117; border: 1px solid rgba(255,255,255,0.07); border-radius: var(--radius-lg);
+  padding: 18px 20px; font-family: var(--mono); font-size: 11px; line-height: 1.95; box-shadow: var(--shadow); }
+.feed-top { font-size: 8.5px; letter-spacing: 0.2em; color: rgba(255,255,255,0.3);
+  text-transform: uppercase; margin-bottom: 12px; font-weight: 600; }
+.f-ok   { color: #4ade80; font-weight: 700; }
+.f-info { color: #60a5fa; font-weight: 700; }
+.f-warn { color: #facc15; font-weight: 700; }
+.f-err  { color: #f87171; font-weight: 700; }
+.f-txt  { color: rgba(255,255,255,0.55); }
+.feed-cursor { display: inline-block; width: 6px; height: 12px; background: #60a5fa;
+  animation: blink 1.1s step-end infinite; vertical-align: middle; }
+@keyframes blink { 0%, 100% { opacity: 1; } 50% { opacity: 0; } }
+
+/* SCORE INDEX */
+.score-index-wrap { text-align: center; padding: 40px 0 16px; }
+.score-index-label { font-family: var(--mono); font-size: 9.5px; letter-spacing: 0.18em;
+  color: var(--text4); text-transform: uppercase; margin-bottom: 8px; font-weight: 700; }
+.score-index-num { font-family: var(--sans); font-size: 60px; font-weight: 900; color: var(--text1); line-height: 1; }
+.score-index-denom { font-size: 22px; color: var(--text4); }
+
+/* TOOL PILL */
+.tool-pill { display: inline-flex; align-items: center; gap: 6px; border-radius: 99px;
+  padding: 3px 10px; font-family: var(--mono); font-size: 9px; font-weight: 700; letter-spacing: 0.06em; }
+.tool-pill-ok   { background: var(--green-bg);  border: 1px solid var(--green-bdr);  color: var(--green); }
+.tool-pill-err  { background: var(--red-bg);    border: 1px solid var(--red-bdr);    color: var(--red); }
+.tool-pill-skip { background: var(--surface2);  border: 1px solid var(--border2);    color: var(--text4); }
+
+/* UPGRADE PILL */
+.up-yes { color: var(--green); font-family: var(--mono); font-size: 9.5px; font-weight: 700; }
+.up-no  { color: var(--text4); font-family: var(--mono); font-size: 9.5px; }
+
+/* CVSS GAUGE */
+.cvss-bar { display: inline-flex; align-items: center; gap: 5px; }
+.cvss-track { width: 42px; height: 4px; background: var(--bg); border-radius: 3px; overflow: hidden; border: 1px solid var(--border); }
+.cvss-fill  { height: 4px; border-radius: 3px; }
+
+/* INSIGHT BOXES */
+.insight-grid { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 12px; margin-bottom: 20px; }
+.insight-box { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-lg);
+  padding: 16px 18px; box-shadow: var(--shadow-sm); }
+.insight-label { font-family: var(--mono); font-size: 8px; letter-spacing: 0.16em; color: var(--text4);
+  text-transform: uppercase; margin-bottom: 6px; font-weight: 700; }
+.insight-val { font-family: var(--sans); font-size: 22px; font-weight: 800; color: var(--text1); }
+.insight-sub { font-family: var(--mono); font-size: 9px; color: var(--text3); margin-top: 2px; }
+
+/* FADE-IN */
+.fade-in { opacity: 0; transform: translateY(10px); transition: opacity 0.45s ease, transform 0.45s ease; }
+.fade-in.visible { opacity: 1; transform: none; }
+
+/* FOOTER */
+.report-footer { background: var(--surface); border-top: 1px solid var(--border); padding: 22px 0;
+  text-align: center; font-family: var(--mono); font-size: 8.5px; letter-spacing: 0.14em;
+  color: var(--text4); text-transform: uppercase; font-weight: 600; }
+
+::-webkit-scrollbar { width: 4px; }
+::-webkit-scrollbar-track { background: var(--bg); }
+::-webkit-scrollbar-thumb { background: var(--border2); border-radius: 3px; }
+::-webkit-scrollbar-thumb:hover { background: var(--text4); }
+</style>
+</head>
+<body>
+
+<!-- TOPBAR -->
+<header class="topbar no-print">
+  <div class="logo">
+    <div class="logo-mark"><svg width="26" height="26" viewBox="0 0 200 200" xmlns="http://www.w3.org/2000/svg" fill="none">
+  <circle cx="100" cy="100" r="38" stroke="#0D2040" stroke-width="8" fill="white"/>
+  <line x1="100" y1="72" x2="100" y2="92" stroke="#0D2040" stroke-width="2.5" stroke-linecap="round"/>
+  <circle cx="100" cy="92" r="3" fill="#0D2040"/>
+  <polyline points="78,95 90,95 90,100 82,100" stroke="#0D2040" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+  <circle cx="78" cy="95" r="3" fill="#0D2040"/>
+  <polyline points="122,108 110,108 110,103 118,103" stroke="#0D2040" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+  <circle cx="122" cy="108" r="3" fill="#0D2040"/>
+  <line x1="100" y1="128" x2="100" y2="108" stroke="#0D2040" stroke-width="2.5" stroke-linecap="round"/>
+  <circle cx="100" cy="108" r="3" fill="#0D2040"/>
+  <path d="M82,28 Q100,20 118,28" stroke="#0D2040" stroke-width="11" stroke-linecap="round" fill="none"/>
+  <path d="M148,52 Q162,68 158,88" stroke="#0D2040" stroke-width="11" stroke-linecap="round" fill="none"/>
+  <path d="M158,112 Q162,132 148,148" stroke="#0D2040" stroke-width="11" stroke-linecap="round" fill="none"/>
+  <path d="M118,172 Q100,180 82,172" stroke="#0D2040" stroke-width="11" stroke-linecap="round" fill="none"/>
+  <path d="M52,148 Q38,132 42,112" stroke="#0D2040" stroke-width="11" stroke-linecap="round" fill="none"/>
+  <path d="M42,88 Q38,68 52,52" stroke="#0D2040" stroke-width="11" stroke-linecap="round" fill="none"/>
+  <circle cx="100" cy="22" r="17" fill="#0D2040"/>
+  <circle cx="100" cy="22" r="12" fill="url(#blueGlow)"/>
+  <circle cx="159" cy="57" r="17" fill="#0D2040"/>
+  <circle cx="159" cy="57" r="12" fill="url(#blueGlow)"/>
+  <circle cx="159" cy="143" r="17" fill="#0D2040"/>
+  <circle cx="159" cy="143" r="12" fill="url(#blueGlow)"/>
+  <circle cx="100" cy="178" r="17" fill="#0D2040"/>
+  <circle cx="100" cy="178" r="12" fill="url(#blueGlow)"/>
+  <circle cx="41" cy="143" r="17" fill="#0D2040"/>
+  <circle cx="41" cy="143" r="12" fill="url(#blueGlow)"/>
+  <circle cx="41" cy="57" r="17" fill="#0D2040"/>
+  <circle cx="41" cy="57" r="12" fill="url(#blueGlow)"/>
+  <defs>
+    <linearGradient id="blueGlow" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#5DDFFF"/>
+      <stop offset="100%" stop-color="#1E8FFF"/>
+    </linearGradient>
+  </defs>
+</svg></div>
+    BugAudit
+  </div>
+  <div class="topbar-right">
+    <div class="nav-dots">
+      <button class="nav-dot active" onclick="goTo('cover')"></button>
+      <button class="nav-dot" onclick="goTo('summary')"></button>
+      <button class="nav-dot" onclick="goTo('snyk')"></button>
+      <button class="nav-dot" onclick="goTo('osv')"></button>
+      <button class="nav-dot" onclick="goTo('comparison')"></button>
+      <button class="nav-dot" onclick="goTo('findings')"></button>
+    </div>
+    <button class="btn btn-ghost" onclick="window.print()">&#x2193; Export PDF</button>
+  </div>
+</header>
+
+<!-- COVER -->
+<section class="page-section white" id="cover">
+<div class="container">
+<div class="cover">
+  <div class="cover-kicker">BugAudit · Dependency Security Report · 23 Apr 2026 22:30</div>
+  <h1 class="cover-title">Dependency<br><span>Security Audit</span></h1>
+  <p class="cover-sub">Snyk CLI + OSV.dev API dual-engine vulnerability scan for
+    <strong>C:\Users\Aayush\AppData\Local\Temp\bugaudit\projects\c389767a-4ff6-4036-a1d4-722c19afd7f1</strong>.</p>
+
+  <div class="cover-meta-grid">
+    <div class="cover-meta-item"><div class="cmi-label">Run ID</div><div class="cmi-val">SCAN-B94814EB8F</div></div>
+    <div class="cover-meta-item"><div class="cmi-label">Snyk</div>
+      <div class="cmi-val" style="color:var(--red)">FAILED</div></div>
+    <div class="cover-meta-item"><div class="cmi-label">OSV.dev</div>
+      <div class="cmi-val" style="color:var(--green)">COMPLETED</div></div>
+    <div class="cover-meta-item"><div class="cmi-label">Total Issues</div>
+      <div class="cmi-val" style="color:var(--red)">85</div></div>
+    <div class="cover-meta-item"><div class="cmi-label">Generated</div><div class="cmi-val">23 Apr 2026 22:30</div></div>
+  </div>
+
+  <div class="score-section">
+    <div class="ring-wrap">
+      <canvas id="scoreRing" width="90" height="90"></canvas>
+      <div class="ring-center">
+        <div class="ring-num">53</div>
+        <div class="ring-label">SCORE</div>
+      </div>
+    </div>
+    <div>
+      <div class="score-info-title">Security Risk Score</div>
+      <div class="score-big">53 / 100</div>
+      <div class="sla-badge sla-pass">
+        <div class="pulse pulse-green"></div>Risk Gate: PASS
+      </div>
+    </div>
+  </div>
+
+  <div class="stat-row">
+    <div class="stat-card" data-accent="red">
+      <div class="sc-label">Critical</div>
+      <div class="sc-num" style="color:var(--red)">0</div>
+      <div class="sc-tag" style="color:var(--text4)">Immediate action</div>
+    </div>
+    <div class="stat-card" data-accent="orange">
+      <div class="sc-label">High</div>
+      <div class="sc-num" style="color:var(--orange)">0</div>
+      <div class="sc-tag" style="color:var(--text4)">Remediate soon</div>
+    </div>
+    <div class="stat-card" data-accent="yellow">
+      <div class="sc-label">Medium</div>
+      <div class="sc-num" style="color:var(--yellow)">1</div>
+      <div class="sc-tag" style="color:var(--text4)">Plan remediation</div>
+    </div>
+    <div class="stat-card" data-accent="blue">
+      <div class="sc-label">Low</div>
+      <div class="sc-num" style="color:var(--blue)">44</div>
+      <div class="sc-tag" style="color:var(--text4)">Monitor</div>
+    </div>
+  </div>
+
+  <div style="background:var(--green-bg);
+    border:1px solid var(--green-bdr);
+    border-radius:var(--radius-lg);padding:16px 22px;display:flex;align-items:center;
+    justify-content:space-between;box-shadow:var(--shadow-sm);max-width:720px;margin-bottom:24px;">
+    <div>
+      <div style="font-family:var(--mono);font-size:8.5px;letter-spacing:0.14em;color:var(--green);
+        text-transform:uppercase;margin-bottom:3px;font-weight:700;">Risk Gate</div>
+      <div style="font-family:var(--sans);font-size:20px;font-weight:800;color:var(--green)">PASS</div>
+    </div>
+    <div style="text-align:right;font-family:var(--mono);font-size:10.5px;color:var(--green);font-weight:600;line-height:1.85;">
+      <div>Critical: OK (0)</div>
+      <div>High: OK (0)</div>
+      <div style="color:var(--text3);font-size:9.5px;margin-top:2px;">
+        No critical or high vulnerabilities detected
+      </div>
+    </div>
+  </div>
+</div>
+</div>
+</section>
+
+<div class="section-divider"></div>
+
+<!-- SUMMARY -->
+<section class="page-section alt" id="summary">
+<div class="container">
+  <div class="section-label">Executive Summary</div>
+  <h2 class="page-title">Scan Overview</h2>
+  <p class="page-desc">Consolidated findings from Snyk CLI and OSV.dev API scanners.</p>
+
+  <div class="qg-banner qg-pass fade-in">
+    <div>
+      <div class="qg-label">Risk Gate</div>
+      <div class="qg-status" style="color:var(--green)">PASS</div>
+    </div>
+    <div style="font-family:var(--mono);font-size:10px;color:var(--text3);text-align:right;line-height:2;font-weight:600;">
+      <div>Total Issues: 85</div>
+      <div>Snyk (CLI): 0</div>
+      <div>OSV.dev (API): 85</div>
+    </div>
+  </div>
+
+  
+    <div class="insight-grid fade-in">
+      <div class="insight-box">
+        <div class="insight-label">Packages Affected</div>
+        <div class="insight-val">2</div>
+        <div class="insight-sub">Unique vulnerable packages</div>
+      </div>
+      <div class="insight-box">
+        <div class="insight-label">Upgradeable</div>
+        <div class="insight-val" style="color:var(--green)">84</div>
+        <div class="insight-sub">Issues with a fix available</div>
+      </div>
+      <div class="insight-box">
+        <div class="insight-label">CVE-Tagged</div>
+        <div class="insight-val" style="color:var(--blue)">85</div>
+        <div class="insight-sub">Issues with CVE identifier</div>
+      </div>
+      <div class="insight-box">
+        <div class="insight-label">Active Exploits</div>
+        <div class="insight-val" style="color:var(--red)">0</div>
+        <div class="insight-sub">Known exploit maturity (Snyk)</div>
+      </div>
+      <div class="insight-box">
+        <div class="insight-label">Avg CVSS Score</div>
+        <div class="insight-val" style="color:var(--orange)">N/A</div>
+        <div class="insight-sub">Mean score across Snyk findings</div>
+      </div>
+      <div class="insight-box">
+        <div class="insight-label">OSV Findings</div>
+        <div class="insight-val" style="color:var(--osv)">85</div>
+        <div class="insight-sub">Cross-validated by OSV.dev</div>
+      </div>
+    </div>
+
+  <div style="display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-bottom:20px;">
+    <div class="card fade-in">
+      <div class="card-header"><div class="card-title">Severity Breakdown</div></div>
+      <div class="card-body">
+        <div class="sev-row">
+          <span class="sev-chip sev-critical">CRITICAL</span>
+          <div class="sev-bar-track"><div class="sev-bar-fill" style="width:0%;background:var(--red)"></div></div>
+          <div class="sev-count" style="color:var(--red)">0</div>
+        </div>
+        <div class="sev-row">
+          <span class="sev-chip sev-high">HIGH</span>
+          <div class="sev-bar-track"><div class="sev-bar-fill" style="width:0%;background:var(--orange)"></div></div>
+          <div class="sev-count" style="color:var(--orange)">0</div>
+        </div>
+        <div class="sev-row">
+          <span class="sev-chip sev-medium">MEDIUM</span>
+          <div class="sev-bar-track"><div class="sev-bar-fill" style="width:1%;background:var(--yellow)"></div></div>
+          <div class="sev-count" style="color:var(--yellow)">1</div>
+        </div>
+        <div class="sev-row">
+          <span class="sev-chip sev-low">LOW</span>
+          <div class="sev-bar-track"><div class="sev-bar-fill" style="width:51%;background:var(--blue)"></div></div>
+          <div class="sev-count" style="color:var(--blue)">44</div>
+        </div></div>
+    </div>
+    <div class="card fade-in">
+      <div class="card-header"><div class="card-title">Tool Distribution</div></div>
+      <div class="card-body">
+        
+    <div class="dist-grid">
+      <div class="dist-label">Snyk (CLI)</div>
+      <div class="dist-track"><div class="dist-fill" style="width:0%;background:var(--snyk)"></div></div>
+      <div class="dist-count">0</div>
+    </div>
+    <div class="dist-grid">
+      <div class="dist-label">OSV.dev (API)</div>
+      <div class="dist-track"><div class="dist-fill" style="width:100%;background:var(--osv)"></div></div>
+      <div class="dist-count">85</div>
+    </div>
+        <div style="margin-top:18px;">
+          <table class="metrics-table">
+            <tr><td>Snyk Status</td><td><span class="tool-pill tool-pill-err">&#10005; FAILED</span></td></tr>
+            <tr><td>OSV.dev Status</td><td><span class="tool-pill tool-pill-ok">&#10003; COMPLETED</span></td></tr>
+            <tr><td>Total Vulnerabilities</td><td>85</td></tr>
+            <tr><td>Security Score</td><td style="color:#c4620a">53 / 100</td></tr>
+          </table>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="card fade-in" style="margin-bottom:20px;">
+    <div class="card-header"><div class="card-title">Security Analysis</div></div>
+    <div class="card-body">
+      <p style="font-size:13px;color:var(--text2);line-height:1.75;">
+        Dependency vulnerability scan of <strong>C:\Users\Aayush\AppData\Local\Temp\bugaudit\projects\c389767a-4ff6-4036-a1d4-722c19afd7f1</strong> completed. <strong>85 total issue(s)</strong> detected. Overall security posture: <strong>moderate — medium-severity issues present</strong>. Snyk scan failed: Failed to get dependencies for all 1 potential projects.
+
+C:\Users\Aayush\AppData\Local\Temp\bugaudit\projects\c389767a-4ff6-4036-a1d4-722c19afd7f1\requirements.txt:
+Missing required packages. OSV.dev API cross-referenced <strong>2 dependencies</strong> against the open-source vulnerability database, surfacing <strong>85 additional finding(s)</strong>.
+      </p>
+    </div>
+  </div>
+
+  <div class="feed-box fade-in">
+    <div class="feed-top">BugAudit Dual-Engine Output</div>
+    <div><span class="f-info">[INIT]</span> <span class="f-txt">Security scan started — Run ID: SCAN-B94814EB8F</span></div>
+    <div><span class="f-info">[INFO]</span> <span class="f-txt">Target: C:\Users\Aayush\AppData\Local\Temp\bugaudit\projects\c389767a-4ff6-4036-a1d4-722c19afd7f1</span></div>
+    <div><span class="f-err">[FAIL]</span> <span class="f-txt">Snyk CLI: FAILED — 0 CVE(s) with CVSS + exploit data</span></div>
+    <div><span class="f-ok">[OK]</span> <span class="f-txt">OSV.dev API: COMPLETED — 85 vuln(s) cross-referenced</span></div>
+    <div><span class="f-info">[SUMS]</span> <span class="f-txt">CRITICAL:0 HIGH:0 MEDIUM:1 LOW:44</span></div>
+    <div><span class="f-ok">[PASS]</span> <span class="f-txt">Risk gate: PASS — Score: 53/100 — Report ready <span class="feed-cursor"></span></span></div>
+  </div>
+</div>
+</section>
+
+<div class="section-divider"></div>
+
+
+<section class="page-section white" id="snyk">
+<div class="container">
+  <div class="section-label">Snyk — CLI Dependency Scan</div>
+  <h2 class="page-title">Snyk Vulnerability Report</h2>
+  <div class="qg-banner qg-fail fade-in">
+    <div><div class="qg-label">Snyk Status</div>
+    <div class="qg-status" style="color:var(--red)">FAILED</div></div>
+    <div style="font-family:var(--mono);font-size:10px;color:var(--text3);">Failed to get dependencies for all 1 potential projects.
+
+C:\Users\Aayush\AppData\Local\Temp\bugaudit\projects\c389767a-4ff6-4036-a1d4-722c19afd7f1\requirements.txt:
+Missing required packages</div>
+  </div>
+</div></section>
+
+<div class="section-divider"></div>
+
+
+<section class="page-section alt" id="osv">
+<div class="container">
+  <div class="section-label">OSV.dev — API Vulnerability Scan</div>
+  <h2 class="page-title">OSV.dev Cross-Reference</h2>
+  <p class="page-desc">Open-source vulnerability database cross-reference covering PyPI and npm ecosystems.</p>
+  
+  <div style="display:grid;grid-template-columns:repeat(6,1fr);gap:10px;margin-bottom:20px;" class="fade-in">
+    <div class="stat-card" data-accent="red">
+      <div class="sc-label">Critical</div>
+      <div class="sc-num" style="color:var(--red)">0</div>
+    </div>
+    <div class="stat-card" data-accent="orange">
+      <div class="sc-label">High</div>
+      <div class="sc-num" style="color:var(--orange)">0</div>
+    </div>
+    <div class="stat-card" data-accent="yellow">
+      <div class="sc-label">Medium</div>
+      <div class="sc-num" style="color:var(--yellow)">1</div>
+    </div>
+    <div class="stat-card" data-accent="blue">
+      <div class="sc-label">Low</div>
+      <div class="sc-num" style="color:var(--blue)">44</div>
+    </div>
+    <div class="stat-card" data-accent="osv">
+      <div class="sc-label">Total Vulns</div>
+      <div class="sc-num" style="color:var(--osv)">85</div>
+    </div>
+    <div class="stat-card" data-accent="purple">
+      <div class="sc-label">Deps Scanned</div>
+      <div class="sc-num" style="color:var(--purple)">2</div>
+    </div>
+  </div>
+  
+  <div class="card fade-in" style="margin-bottom:20px;">
+    <div class="card-header">
+      <div class="card-title">OSV.dev Findings (85 total, 2 deps scanned)</div>
+      <span class="tool-pill tool-pill-ok">&#10003; COMPLETED</span>
+    </div>
+    <div class="card-body" style="padding:0;overflow-x:auto;">
+      <table class="issues-table">
+        <tr>
+          <th>OSV ID</th><th>CVE</th><th>Package</th><th>Installed</th>
+          <th>Fixed In</th><th>Severity</th><th>Summary</th><th>File</th><th>Published</th>
+        </tr>
+        <tr>
+              <td class="mono"><a href="https://osv.dev/vulnerability/GHSA-68rp-wp8r-4726" target="_blank" style="color:var(--osv)">GHSA-68rp-wp8r-4726</a></td>
+              <td class="mono" style="color:var(--blue)">CVE-2026-27205</td>
+              <td><strong style="font-size:11px">flask</strong> <span class="badge badge-blue">PyPI</span></td>
+              <td class="ver" style="color:var(--red)">0.5</td>
+              <td class="ver" style="color:var(--green)">3.1.3</td>
+              <td><span class="sev-chip sev-medium">MEDIUM</span></td>
+              <td class="msg">Flask session does not add `Vary: Cookie` header when accessed in some</td>
+              <td class="file">requirements.txt</td>
+              <td style="font-family:var(--mono);font-size:9px;color:var(--text4)">2026-02-19</td>
+            </tr><tr>
+              <td class="mono"><a href="https://osv.dev/vulnerability/GHSA-562c-5r94-xh97" target="_blank" style="color:var(--osv)">GHSA-562c-5r94-xh97</a></td>
+              <td class="mono" style="color:var(--blue)">CVE-2018-1000656</td>
+              <td><strong style="font-size:11px">flask</strong> <span class="badge badge-blue">PyPI</span></td>
+              <td class="ver" style="color:var(--red)">0.5</td>
+              <td class="ver" style="color:var(--green)">0.12.3</td>
+              <td><span class="sev-chip sev-low">LOW</span></td>
+              <td class="msg">Flask is vulnerable to Denial of Service via incorrect encoding of JSO</td>
+              <td class="file">requirements.txt</td>
+              <td style="font-family:var(--mono);font-size:9px;color:var(--text4)">2018-08-23</td>
+            </tr><tr>
+              <td class="mono"><a href="https://osv.dev/vulnerability/GHSA-5wv5-4vpf-pj6m" target="_blank" style="color:var(--osv)">GHSA-5wv5-4vpf-pj6m</a></td>
+              <td class="mono" style="color:var(--blue)">CVE-2019-1010083</td>
+              <td><strong style="font-size:11px">flask</strong> <span class="badge badge-blue">PyPI</span></td>
+              <td class="ver" style="color:var(--red)">0.5</td>
+              <td class="ver" style="color:var(--green)">1.0</td>
+              <td><span class="sev-chip sev-low">LOW</span></td>
+              <td class="msg">Pallets Project Flask is vulnerable to Denial of Service via Unexpecte</td>
+              <td class="file">requirements.txt</td>
+              <td style="font-family:var(--mono);font-size:9px;color:var(--text4)">2019-07-19</td>
+            </tr><tr>
+              <td class="mono"><a href="https://osv.dev/vulnerability/GHSA-m2qf-hxjv-5gpq" target="_blank" style="color:var(--osv)">GHSA-m2qf-hxjv-5gpq</a></td>
+              <td class="mono" style="color:var(--blue)">CVE-2023-30861</td>
+              <td><strong style="font-size:11px">flask</strong> <span class="badge badge-blue">PyPI</span></td>
+              <td class="ver" style="color:var(--red)">0.5</td>
+              <td class="ver" style="color:var(--green)">2.3.2, 2.2.5</td>
+              <td><span class="sev-chip sev-low">LOW</span></td>
+              <td class="msg">Flask vulnerable to possible disclosure of permanent session cookie du</td>
+              <td class="file">requirements.txt</td>
+              <td style="font-family:var(--mono);font-size:9px;color:var(--text4)">2023-05-01</td>
+            </tr><tr>
+              <td class="mono"><a href="https://osv.dev/vulnerability/GHSA-296w-6qhq-gf92" target="_blank" style="color:var(--osv)">GHSA-296w-6qhq-gf92</a></td>
+              <td class="mono" style="color:var(--blue)">CVE-2014-0481</td>
+              <td><strong style="font-size:11px">django</strong> <span class="badge badge-blue">PyPI</span></td>
+              <td class="ver" style="color:var(--red)">1.2</td>
+              <td class="ver" style="color:var(--green)">1.4.14, 1.5.9, 1.6.6</td>
+              <td><span class="sev-chip sev-low">LOW</span></td>
+              <td class="msg">Django denial of service via file upload naming</td>
+              <td class="file">requirements.txt</td>
+              <td style="font-family:var(--mono);font-size:9px;color:var(--text4)">2022-05-14</td>
+            </tr><tr>
+              <td class="mono"><a href="https://osv.dev/vulnerability/GHSA-3jqw-crqj-w8qw" target="_blank" style="color:var(--osv)">GHSA-3jqw-crqj-w8qw</a></td>
+              <td class="mono" style="color:var(--blue)">CVE-2011-4137</td>
+              <td><strong style="font-size:11px">django</strong> <span class="badge badge-blue">PyPI</span></td>
+              <td class="ver" style="color:var(--red)">1.2</td>
+              <td class="ver" style="color:var(--green)">1.2.7, 1.3.1</td>
+              <td><span class="sev-chip sev-low">LOW</span></td>
+              <td class="msg">Denial of service in django</td>
+              <td class="file">requirements.txt</td>
+              <td style="font-family:var(--mono);font-size:9px;color:var(--text4)">2018-07-23</td>
+            </tr><tr>
+              <td class="mono"><a href="https://osv.dev/vulnerability/GHSA-59w8-4wm2-4xw8" target="_blank" style="color:var(--osv)">GHSA-59w8-4wm2-4xw8</a></td>
+              <td class="mono" style="color:var(--blue)">CVE-2012-3443</td>
+              <td><strong style="font-size:11px">django</strong> <span class="badge badge-blue">PyPI</span></td>
+              <td class="ver" style="color:var(--red)">1.2</td>
+              <td class="ver" style="color:var(--green)">1.3.2, 1.4.1</td>
+              <td><span class="sev-chip sev-low">LOW</span></td>
+              <td class="msg">Django Image Field Vulnerable to Image Decompression Bombs</td>
+              <td class="file">requirements.txt</td>
+              <td style="font-family:var(--mono);font-size:9px;color:var(--text4)">2022-05-17</td>
+            </tr><tr>
+              <td class="mono"><a href="https://osv.dev/vulnerability/GHSA-5h2q-4hrp-v9rr" target="_blank" style="color:var(--osv)">GHSA-5h2q-4hrp-v9rr</a></td>
+              <td class="mono" style="color:var(--blue)">CVE-2012-3444</td>
+              <td><strong style="font-size:11px">django</strong> <span class="badge badge-blue">PyPI</span></td>
+              <td class="ver" style="color:var(--red)">1.2</td>
+              <td class="ver" style="color:var(--green)">1.3.2, 1.4.1</td>
+              <td><span class="sev-chip sev-low">LOW</span></td>
+              <td class="msg">Django vulnerable to Improper Restriction of Operations within the Bou</td>
+              <td class="file">requirements.txt</td>
+              <td style="font-family:var(--mono);font-size:9px;color:var(--text4)">2022-05-17</td>
+            </tr><tr>
+              <td class="mono"><a href="https://osv.dev/vulnerability/GHSA-5j2h-h5hg-3wf8" target="_blank" style="color:var(--osv)">GHSA-5j2h-h5hg-3wf8</a></td>
+              <td class="mono" style="color:var(--blue)">CVE-2011-0696</td>
+              <td><strong style="font-size:11px">django</strong> <span class="badge badge-blue">PyPI</span></td>
+              <td class="ver" style="color:var(--red)">1.2</td>
+              <td class="ver" style="color:var(--green)">1.1.4, 1.2.5</td>
+              <td><span class="sev-chip sev-low">LOW</span></td>
+              <td class="msg">Cross-site request forgery in Django</td>
+              <td class="file">requirements.txt</td>
+              <td style="font-family:var(--mono);font-size:9px;color:var(--text4)">2018-07-23</td>
+            </tr><tr>
+              <td class="mono"><a href="https://osv.dev/vulnerability/GHSA-625g-gx8c-xcmg" target="_blank" style="color:var(--osv)">GHSA-625g-gx8c-xcmg</a></td>
+              <td class="mono" style="color:var(--blue)">CVE-2014-0482</td>
+              <td><strong style="font-size:11px">django</strong> <span class="badge badge-blue">PyPI</span></td>
+              <td class="ver" style="color:var(--red)">1.2</td>
+              <td class="ver" style="color:var(--green)">1.4.14, 1.5.9, 1.6.6, 1.7c3</td>
+              <td><span class="sev-chip sev-low">LOW</span></td>
+              <td class="msg">Django Middleware Enables Session Hijacking</td>
+              <td class="file">requirements.txt</td>
+              <td style="font-family:var(--mono);font-size:9px;color:var(--text4)">2022-05-14</td>
+            </tr><tr>
+              <td class="mono"><a href="https://osv.dev/vulnerability/GHSA-6565-fg86-6jcx" target="_blank" style="color:var(--osv)">GHSA-6565-fg86-6jcx</a></td>
+              <td class="mono" style="color:var(--blue)">CVE-2015-2241</td>
+              <td><strong style="font-size:11px">django</strong> <span class="badge badge-blue">PyPI</span></td>
+              <td class="ver" style="color:var(--red)">1.2</td>
+              <td class="ver" style="color:var(--green)">1.7.6, 1.8b2</td>
+              <td><span class="sev-chip sev-low">LOW</span></td>
+              <td class="msg">Django Cross-site Scripting Vulnerability</td>
+              <td class="file">requirements.txt</td>
+              <td style="font-family:var(--mono);font-size:9px;color:var(--text4)">2022-05-17</td>
+            </tr><tr>
+              <td class="mono"><a href="https://osv.dev/vulnerability/GHSA-68w8-qjq3-2gfm" target="_blank" style="color:var(--osv)">GHSA-68w8-qjq3-2gfm</a></td>
+              <td class="mono" style="color:var(--blue)">CVE-2021-33203</td>
+              <td><strong style="font-size:11px">django</strong> <span class="badge badge-blue">PyPI</span></td>
+              <td class="ver" style="color:var(--red)">1.2</td>
+              <td class="ver" style="color:var(--green)">2.2.24, 3.1.12, 3.2.4</td>
+              <td><span class="sev-chip sev-low">LOW</span></td>
+              <td class="msg">Path Traversal in Django</td>
+              <td class="file">requirements.txt</td>
+              <td style="font-family:var(--mono);font-size:9px;color:var(--text4)">2021-06-10</td>
+            </tr><tr>
+              <td class="mono"><a href="https://osv.dev/vulnerability/GHSA-6w2r-r2m5-xq5w" target="_blank" style="color:var(--osv)">GHSA-6w2r-r2m5-xq5w</a></td>
+              <td class="mono" style="color:var(--blue)">CVE-2025-57833</td>
+              <td><strong style="font-size:11px">django</strong> <span class="badge badge-blue">PyPI</span></td>
+              <td class="ver" style="color:var(--red)">1.2</td>
+              <td class="ver" style="color:var(--green)">4.2.24, 5.1.12, 5.2.6</td>
+              <td><span class="sev-chip sev-low">LOW</span></td>
+              <td class="msg">Django is subject to SQL injection through its column aliases</td>
+              <td class="file">requirements.txt</td>
+              <td style="font-family:var(--mono);font-size:9px;color:var(--text4)">2025-09-08</td>
+            </tr><tr>
+              <td class="mono"><a href="https://osv.dev/vulnerability/GHSA-78vx-ggch-wghm" target="_blank" style="color:var(--osv)">GHSA-78vx-ggch-wghm</a></td>
+              <td class="mono" style="color:var(--blue)">CVE-2012-3442</td>
+              <td><strong style="font-size:11px">django</strong> <span class="badge badge-blue">PyPI</span></td>
+              <td class="ver" style="color:var(--red)">1.2</td>
+              <td class="ver" style="color:var(--green)">1.3.2, 1.4.1</td>
+              <td><span class="sev-chip sev-low">LOW</span></td>
+              <td class="msg">Django Allows Redirect via Data URL</td>
+              <td class="file">requirements.txt</td>
+              <td style="font-family:var(--mono);font-size:9px;color:var(--text4)">2022-05-17</td>
+            </tr><tr>
+              <td class="mono"><a href="https://osv.dev/vulnerability/GHSA-7fq8-4pv5-5w5c" target="_blank" style="color:var(--osv)">GHSA-7fq8-4pv5-5w5c</a></td>
+              <td class="mono" style="color:var(--blue)">CVE-2015-2317</td>
+              <td><strong style="font-size:11px">django</strong> <span class="badge badge-blue">PyPI</span></td>
+              <td class="ver" style="color:var(--red)">1.2</td>
+              <td class="ver" style="color:var(--green)">1.4.20, 1.6.11, 1.7.7, 1.8c1</td>
+              <td><span class="sev-chip sev-low">LOW</span></td>
+              <td class="msg">Django cross-site scripting (XSS) attack via user-supplied redirect UR</td>
+              <td class="file">requirements.txt</td>
+              <td style="font-family:var(--mono);font-size:9px;color:var(--text4)">2022-05-14</td>
+            </tr><tr>
+              <td class="mono"><a href="https://osv.dev/vulnerability/GHSA-7g9h-c88w-r7h2" target="_blank" style="color:var(--osv)">GHSA-7g9h-c88w-r7h2</a></td>
+              <td class="mono" style="color:var(--blue)">CVE-2011-0698</td>
+              <td><strong style="font-size:11px">django</strong> <span class="badge badge-blue">PyPI</span></td>
+              <td class="ver" style="color:var(--red)">1.2</td>
+              <td class="ver" style="color:var(--green)">1.1.4, 1.2.5</td>
+              <td><span class="sev-chip sev-low">LOW</span></td>
+              <td class="msg">Directory traversal in Django</td>
+              <td class="file">requirements.txt</td>
+              <td style="font-family:var(--mono);font-size:9px;color:var(--text4)">2018-07-23</td>
+            </tr><tr>
+              <td class="mono"><a href="https://osv.dev/vulnerability/GHSA-7qfw-j7hp-v45g" target="_blank" style="color:var(--osv)">GHSA-7qfw-j7hp-v45g</a></td>
+              <td class="mono" style="color:var(--blue)">CVE-2015-0219</td>
+              <td><strong style="font-size:11px">django</strong> <span class="badge badge-blue">PyPI</span></td>
+              <td class="ver" style="color:var(--red)">1.2</td>
+              <td class="ver" style="color:var(--green)">1.4.18, 1.6.10, 1.7.3</td>
+              <td><span class="sev-chip sev-low">LOW</span></td>
+              <td class="msg">Django WSGI Header Spoofing Vulnerability</td>
+              <td class="file">requirements.txt</td>
+              <td style="font-family:var(--mono);font-size:9px;color:var(--text4)">2022-05-17</td>
+            </tr><tr>
+              <td class="mono"><a href="https://osv.dev/vulnerability/GHSA-7wph-fc4w-wqp2" target="_blank" style="color:var(--osv)">GHSA-7wph-fc4w-wqp2</a></td>
+              <td class="mono" style="color:var(--blue)">CVE-2010-4535</td>
+              <td><strong style="font-size:11px">django</strong> <span class="badge badge-blue">PyPI</span></td>
+              <td class="ver" style="color:var(--red)">1.2</td>
+              <td class="ver" style="color:var(--green)">1.1.3, 1.2.4</td>
+              <td><span class="sev-chip sev-low">LOW</span></td>
+              <td class="msg">Improper date handling in Django</td>
+              <td class="file">requirements.txt</td>
+              <td style="font-family:var(--mono);font-size:9px;color:var(--text4)">2018-07-23</td>
+            </tr><tr>
+              <td class="mono"><a href="https://osv.dev/vulnerability/GHSA-7xr5-9hcq-chf9" target="_blank" style="color:var(--osv)">GHSA-7xr5-9hcq-chf9</a></td>
+              <td class="mono" style="color:var(--blue)">CVE-2025-48432</td>
+              <td><strong style="font-size:11px">django</strong> <span class="badge badge-blue">PyPI</span></td>
+              <td class="ver" style="color:var(--red)">1.2</td>
+              <td class="ver" style="color:var(--green)">5.2.2, 5.1.10, 4.2.22</td>
+              <td><span class="sev-chip sev-low">LOW</span></td>
+              <td class="msg">Django Improper Output Neutralization for Logs vulnerability</td>
+              <td class="file">requirements.txt</td>
+              <td style="font-family:var(--mono);font-size:9px;color:var(--text4)">2025-06-05</td>
+            </tr><tr>
+              <td class="mono"><a href="https://osv.dev/vulnerability/GHSA-89hj-xfx5-7q66" target="_blank" style="color:var(--osv)">GHSA-89hj-xfx5-7q66</a></td>
+              <td class="mono" style="color:var(--blue)">CVE-2014-0473</td>
+              <td><strong style="font-size:11px">django</strong> <span class="badge badge-blue">PyPI</span></td>
+              <td class="ver" style="color:var(--red)">1.2</td>
+              <td class="ver" style="color:var(--green)">1.4.11, 1.5.6, 1.6.3</td>
+              <td><span class="sev-chip sev-low">LOW</span></td>
+              <td class="msg">Django Reuses Cached CSRF Token</td>
+              <td class="file">requirements.txt</td>
+              <td style="font-family:var(--mono);font-size:9px;color:var(--text4)">2022-05-17</td>
+            </tr><tr>
+              <td class="mono"><a href="https://osv.dev/vulnerability/GHSA-8m3r-rv5g-fcpq" target="_blank" style="color:var(--osv)">GHSA-8m3r-rv5g-fcpq</a></td>
+              <td class="mono" style="color:var(--blue)">CVE-2011-0697</td>
+              <td><strong style="font-size:11px">django</strong> <span class="badge badge-blue">PyPI</span></td>
+              <td class="ver" style="color:var(--red)">1.2</td>
+              <td class="ver" style="color:var(--green)">1.1.4, 1.2.5</td>
+              <td><span class="sev-chip sev-low">LOW</span></td>
+              <td class="msg">Cross-site scripting in django</td>
+              <td class="file">requirements.txt</td>
+              <td style="font-family:var(--mono);font-size:9px;color:var(--text4)">2018-07-23</td>
+            </tr><tr>
+              <td class="mono"><a href="https://osv.dev/vulnerability/GHSA-8x94-hmjh-97hq" target="_blank" style="color:var(--osv)">GHSA-8x94-hmjh-97hq</a></td>
+              <td class="mono" style="color:var(--blue)">CVE-2022-36359</td>
+              <td><strong style="font-size:11px">django</strong> <span class="badge badge-blue">PyPI</span></td>
+              <td class="ver" style="color:var(--red)">1.2</td>
+              <td class="ver" style="color:var(--green)">3.2.15, 4.0.7</td>
+              <td><span class="sev-chip sev-low">LOW</span></td>
+              <td class="msg">Django vulnerable to Reflected File Download attack</td>
+              <td class="file">requirements.txt</td>
+              <td style="font-family:var(--mono);font-size:9px;color:var(--text4)">2022-08-11</td>
+            </tr><tr>
+              <td class="mono"><a href="https://osv.dev/vulnerability/GHSA-c8c8-9472-w52h" target="_blank" style="color:var(--osv)">GHSA-c8c8-9472-w52h</a></td>
+              <td class="mono" style="color:var(--blue)">CVE-2016-6186</td>
+              <td><strong style="font-size:11px">django</strong> <span class="badge badge-blue">PyPI</span></td>
+              <td class="ver" style="color:var(--red)">1.2</td>
+              <td class="ver" style="color:var(--green)">1.8.14, 1.9.8, 1.10rc1</td>
+              <td><span class="sev-chip sev-low">LOW</span></td>
+              <td class="msg">Django Cross-site scripting Vulnerability</td>
+              <td class="file">requirements.txt</td>
+              <td style="font-family:var(--mono);font-size:9px;color:var(--text4)">2022-05-14</td>
+            </tr><tr>
+              <td class="mono"><a href="https://osv.dev/vulnerability/GHSA-crhm-qpjc-cm64" target="_blank" style="color:var(--osv)">GHSA-crhm-qpjc-cm64</a></td>
+              <td class="mono" style="color:var(--blue)">CVE-2016-7401</td>
+              <td><strong style="font-size:11px">django</strong> <span class="badge badge-blue">PyPI</span></td>
+              <td class="ver" style="color:var(--red)">1.2</td>
+              <td class="ver" style="color:var(--green)">1.8.15, 1.9.10</td>
+              <td><span class="sev-chip sev-low">LOW</span></td>
+              <td class="msg">Django CSRF Protection Bypass</td>
+              <td class="file">requirements.txt</td>
+              <td style="font-family:var(--mono);font-size:9px;color:var(--text4)">2022-05-14</td>
+            </tr><tr>
+              <td class="mono"><a href="https://osv.dev/vulnerability/GHSA-f7cm-ccfp-3q4r" target="_blank" style="color:var(--osv)">GHSA-f7cm-ccfp-3q4r</a></td>
+              <td class="mono" style="color:var(--blue)">CVE-2014-0480</td>
+              <td><strong style="font-size:11px">django</strong> <span class="badge badge-blue">PyPI</span></td>
+              <td class="ver" style="color:var(--red)">1.2</td>
+              <td class="ver" style="color:var(--green)">1.4.14, 1.5.9, 1.6.6</td>
+              <td><span class="sev-chip sev-low">LOW</span></td>
+              <td class="msg">Django Incorrectly Validates URLs</td>
+              <td class="file">requirements.txt</td>
+              <td style="font-family:var(--mono);font-size:9px;color:var(--text4)">2022-05-14</td>
+            </tr><tr>
+              <td class="mono"><a href="https://osv.dev/vulnerability/GHSA-fp6p-5xvw-m74f" target="_blank" style="color:var(--osv)">GHSA-fp6p-5xvw-m74f</a></td>
+              <td class="mono" style="color:var(--blue)">CVE-2016-2513</td>
+              <td><strong style="font-size:11px">django</strong> <span class="badge badge-blue">PyPI</span></td>
+              <td class="ver" style="color:var(--red)">1.2</td>
+              <td class="ver" style="color:var(--green)">1.8.10, 1.9.3</td>
+              <td><span class="sev-chip sev-low">LOW</span></td>
+              <td class="msg">Django User Enumeration Vulnerability</td>
+              <td class="file">requirements.txt</td>
+              <td style="font-family:var(--mono);font-size:9px;color:var(--text4)">2022-05-17</td>
+            </tr><tr>
+              <td class="mono"><a href="https://osv.dev/vulnerability/GHSA-frmv-pr5f-9mcr" target="_blank" style="color:var(--osv)">GHSA-frmv-pr5f-9mcr</a></td>
+              <td class="mono" style="color:var(--blue)">CVE-2025-64459</td>
+              <td><strong style="font-size:11px">django</strong> <span class="badge badge-blue">PyPI</span></td>
+              <td class="ver" style="color:var(--red)">1.2</td>
+              <td class="ver" style="color:var(--green)">5.2.8, 5.1.14, 4.2.26</td>
+              <td><span class="sev-chip sev-low">LOW</span></td>
+              <td class="msg">Django vulnerable to SQL injection via _connector keyword argument in </td>
+              <td class="file">requirements.txt</td>
+              <td style="font-family:var(--mono);font-size:9px;color:var(--text4)">2025-11-05</td>
+            </tr><tr>
+              <td class="mono"><a href="https://osv.dev/vulnerability/GHSA-fwr5-q9rx-294f" target="_blank" style="color:var(--osv)">GHSA-fwr5-q9rx-294f</a></td>
+              <td class="mono" style="color:var(--blue)">CVE-2010-4534</td>
+              <td><strong style="font-size:11px">django</strong> <span class="badge badge-blue">PyPI</span></td>
+              <td class="ver" style="color:var(--red)">1.2</td>
+              <td class="ver" style="color:var(--green)">1.1.3, 1.2.4</td>
+              <td><span class="sev-chip sev-low">LOW</span></td>
+              <td class="msg">Improper query string handling in Django</td>
+              <td class="file">requirements.txt</td>
+              <td style="font-family:var(--mono);font-size:9px;color:var(--text4)">2018-07-23</td>
+            </tr><tr>
+              <td class="mono"><a href="https://osv.dev/vulnerability/GHSA-fxpg-gg9g-76gj" target="_blank" style="color:var(--osv)">GHSA-fxpg-gg9g-76gj</a></td>
+              <td class="mono" style="color:var(--blue)">CVE-2010-3082</td>
+              <td><strong style="font-size:11px">django</strong> <span class="badge badge-blue">PyPI</span></td>
+              <td class="ver" style="color:var(--red)">1.2</td>
+              <td class="ver" style="color:var(--green)">1.2.2</td>
+              <td><span class="sev-chip sev-low">LOW</span></td>
+              <td class="msg">Cross-site scripting in django</td>
+              <td class="file">requirements.txt</td>
+              <td style="font-family:var(--mono);font-size:9px;color:var(--text4)">2018-07-23</td>
+            </tr><tr>
+              <td class="mono"><a href="https://osv.dev/vulnerability/GHSA-gv98-g628-m9x5" target="_blank" style="color:var(--osv)">GHSA-gv98-g628-m9x5</a></td>
+              <td class="mono" style="color:var(--blue)">CVE-2015-0220</td>
+              <td><strong style="font-size:11px">django</strong> <span class="badge badge-blue">PyPI</span></td>
+              <td class="ver" style="color:var(--red)">1.2</td>
+              <td class="ver" style="color:var(--green)">1.4.18, 1.6.10, 1.7.3</td>
+              <td><span class="sev-chip sev-low">LOW</span></td>
+              <td class="msg">Django Cross-site Scripting Vulnerability</td>
+              <td class="file">requirements.txt</td>
+              <td style="font-family:var(--mono);font-size:9px;color:var(--text4)">2022-05-17</td>
+            </tr><tr>
+              <td class="mono"><a href="https://osv.dev/vulnerability/GHSA-h582-2pch-3xv3" target="_blank" style="color:var(--osv)">GHSA-h582-2pch-3xv3</a></td>
+              <td class="mono" style="color:var(--blue)">CVE-2015-5143</td>
+              <td><strong style="font-size:11px">django</strong> <span class="badge badge-blue">PyPI</span></td>
+              <td class="ver" style="color:var(--red)">1.2</td>
+              <td class="ver" style="color:var(--green)">1.4.21, 1.7.9, 1.8.3</td>
+              <td><span class="sev-chip sev-low">LOW</span></td>
+              <td class="msg">Django Denial-of-service by filling session store</td>
+              <td class="file">requirements.txt</td>
+              <td style="font-family:var(--mono);font-size:9px;color:var(--text4)">2019-07-05</td>
+            </tr><tr>
+              <td class="mono"><a href="https://osv.dev/vulnerability/GHSA-h95j-h2rv-qrg4" target="_blank" style="color:var(--osv)">GHSA-h95j-h2rv-qrg4</a></td>
+              <td class="mono" style="color:var(--blue)">CVE-2011-4140</td>
+              <td><strong style="font-size:11px">django</strong> <span class="badge badge-blue">PyPI</span></td>
+              <td class="ver" style="color:var(--red)">1.2</td>
+              <td class="ver" style="color:var(--green)">—</td>
+              <td><span class="sev-chip sev-low">LOW</span></td>
+              <td class="msg">Django Cross-Site Request Forgery vulnerability</td>
+              <td class="file">requirements.txt</td>
+              <td style="font-family:var(--mono);font-size:9px;color:var(--text4)">2018-07-23</td>
+            </tr><tr>
+              <td class="mono"><a href="https://osv.dev/vulnerability/GHSA-hmr4-m2h5-33qx" target="_blank" style="color:var(--osv)">GHSA-hmr4-m2h5-33qx</a></td>
+              <td class="mono" style="color:var(--blue)">CVE-2020-7471</td>
+              <td><strong style="font-size:11px">django</strong> <span class="badge badge-blue">PyPI</span></td>
+              <td class="ver" style="color:var(--red)">1.2</td>
+              <td class="ver" style="color:var(--green)">1.11.28, 2.2.10, 3.0.3</td>
+              <td><span class="sev-chip sev-low">LOW</span></td>
+              <td class="msg">SQL injection in Django</td>
+              <td class="file">requirements.txt</td>
+              <td style="font-family:var(--mono);font-size:9px;color:var(--text4)">2020-02-11</td>
+            </tr><tr>
+              <td class="mono"><a href="https://osv.dev/vulnerability/GHSA-jhjg-w2cp-5j44" target="_blank" style="color:var(--osv)">GHSA-jhjg-w2cp-5j44</a></td>
+              <td class="mono" style="color:var(--blue)">CVE-2015-0221</td>
+              <td><strong style="font-size:11px">django</strong> <span class="badge badge-blue">PyPI</span></td>
+              <td class="ver" style="color:var(--red)">1.2</td>
+              <td class="ver" style="color:var(--green)">1.4.18, 1.6.10, 1.7.3</td>
+              <td><span class="sev-chip sev-low">LOW</span></td>
+              <td class="msg">Django DoS in django.views.static.serve</td>
+              <td class="file">requirements.txt</td>
+              <td style="font-family:var(--mono);font-size:9px;color:var(--text4)">2022-05-17</td>
+            </tr><tr>
+              <td class="mono"><a href="https://osv.dev/vulnerability/GHSA-pw27-w7w4-9qc7" target="_blank" style="color:var(--osv)">GHSA-pw27-w7w4-9qc7</a></td>
+              <td class="mono" style="color:var(--blue)">CVE-2016-2512</td>
+              <td><strong style="font-size:11px">django</strong> <span class="badge badge-blue">PyPI</span></td>
+              <td class="ver" style="color:var(--red)">1.2</td>
+              <td class="ver" style="color:var(--green)">1.8.10, 1.9.3</td>
+              <td><span class="sev-chip sev-low">LOW</span></td>
+              <td class="msg">Django XSS Vulnerability</td>
+              <td class="file">requirements.txt</td>
+              <td style="font-family:var(--mono);font-size:9px;color:var(--text4)">2022-05-17</td>
+            </tr><tr>
+              <td class="mono"><a href="https://osv.dev/vulnerability/GHSA-q5qw-4364-5hhm" target="_blank" style="color:var(--osv)">GHSA-q5qw-4364-5hhm</a></td>
+              <td class="mono" style="color:var(--blue)">CVE-2015-5144</td>
+              <td><strong style="font-size:11px">django</strong> <span class="badge badge-blue">PyPI</span></td>
+              <td class="ver" style="color:var(--red)">1.2</td>
+              <td class="ver" style="color:var(--green)">1.4.21, 1.7.9, 1.8.3</td>
+              <td><span class="sev-chip sev-low">LOW</span></td>
+              <td class="msg">Django Vulnerable to HTTP Response Splitting Attack</td>
+              <td class="file">requirements.txt</td>
+              <td style="font-family:var(--mono);font-size:9px;color:var(--text4)">2022-05-17</td>
+            </tr><tr>
+              <td class="mono"><a href="https://osv.dev/vulnerability/GHSA-qw25-v68c-qjf3" target="_blank" style="color:var(--osv)">GHSA-qw25-v68c-qjf3</a></td>
+              <td class="mono" style="color:var(--blue)">CVE-2025-64458</td>
+              <td><strong style="font-size:11px">django</strong> <span class="badge badge-blue">PyPI</span></td>
+              <td class="ver" style="color:var(--red)">1.2</td>
+              <td class="ver" style="color:var(--green)">5.2.8, 5.1.14, 4.2.26</td>
+              <td><span class="sev-chip sev-low">LOW</span></td>
+              <td class="msg">Django has a denial-of-service vulnerability in HttpResponseRedirect a</td>
+              <td class="file">requirements.txt</td>
+              <td style="font-family:var(--mono);font-size:9px;color:var(--text4)">2025-11-05</td>
+            </tr><tr>
+              <td class="mono"><a href="https://osv.dev/vulnerability/GHSA-rm2j-x595-q9cj" target="_blank" style="color:var(--osv)">GHSA-rm2j-x595-q9cj</a></td>
+              <td class="mono" style="color:var(--blue)">CVE-2011-4139</td>
+              <td><strong style="font-size:11px">django</strong> <span class="badge badge-blue">PyPI</span></td>
+              <td class="ver" style="color:var(--red)">1.2</td>
+              <td class="ver" style="color:var(--green)">1.2.7, 1.3.1</td>
+              <td><span class="sev-chip sev-low">LOW</span></td>
+              <td class="msg">Django Vulnerable to Cache Poisoning</td>
+              <td class="file">requirements.txt</td>
+              <td style="font-family:var(--mono);font-size:9px;color:var(--text4)">2022-05-14</td>
+            </tr><tr>
+              <td class="mono"><a href="https://osv.dev/vulnerability/GHSA-rrqc-c2jx-6jgv" target="_blank" style="color:var(--osv)">GHSA-rrqc-c2jx-6jgv</a></td>
+              <td class="mono" style="color:var(--blue)">CVE-2024-45231</td>
+              <td><strong style="font-size:11px">django</strong> <span class="badge badge-blue">PyPI</span></td>
+              <td class="ver" style="color:var(--red)">1.2</td>
+              <td class="ver" style="color:var(--green)">5.1.1, 5.0.9, 4.2.16</td>
+              <td><span class="sev-chip sev-low">LOW</span></td>
+              <td class="msg">Django allows enumeration of user e-mail addresses</td>
+              <td class="file">requirements.txt</td>
+              <td style="font-family:var(--mono);font-size:9px;color:var(--text4)">2024-10-08</td>
+            </tr><tr>
+              <td class="mono"><a href="https://osv.dev/vulnerability/GHSA-rvq6-mrpv-m6rm" target="_blank" style="color:var(--osv)">GHSA-rvq6-mrpv-m6rm</a></td>
+              <td class="mono" style="color:var(--blue)">CVE-2014-0472</td>
+              <td><strong style="font-size:11px">django</strong> <span class="badge badge-blue">PyPI</span></td>
+              <td class="ver" style="color:var(--red)">1.2</td>
+              <td class="ver" style="color:var(--green)">1.4.11, 1.5.6, 1.6.3</td>
+              <td><span class="sev-chip sev-low">LOW</span></td>
+              <td class="msg">Code Injection in Django</td>
+              <td class="file">requirements.txt</td>
+              <td style="font-family:var(--mono);font-size:9px;color:var(--text4)">2022-05-17</td>
+            </tr><tr>
+              <td class="mono"><a href="https://osv.dev/vulnerability/GHSA-rw75-m7gp-92m3" target="_blank" style="color:var(--osv)">GHSA-rw75-m7gp-92m3</a></td>
+              <td class="mono" style="color:var(--blue)">CVE-2014-0483</td>
+              <td><strong style="font-size:11px">django</strong> <span class="badge badge-blue">PyPI</span></td>
+              <td class="ver" style="color:var(--red)">1.2</td>
+              <td class="ver" style="color:var(--green)">1.4.14, 1.5.9, 1.6.6, 1.7c3</td>
+              <td><span class="sev-chip sev-low">LOW</span></td>
+              <td class="msg">Django data leakage via querystring manipulation in admin</td>
+              <td class="file">requirements.txt</td>
+              <td style="font-family:var(--mono);font-size:9px;color:var(--text4)">2022-05-14</td>
+            </tr><tr>
+              <td class="mono"><a href="https://osv.dev/vulnerability/GHSA-vfq6-hq5r-27r6" target="_blank" style="color:var(--osv)">GHSA-vfq6-hq5r-27r6</a></td>
+              <td class="mono" style="color:var(--blue)">CVE-2019-19844</td>
+              <td><strong style="font-size:11px">django</strong> <span class="badge badge-blue">PyPI</span></td>
+              <td class="ver" style="color:var(--red)">1.2</td>
+              <td class="ver" style="color:var(--green)">1.11.27, 2.2.9, 3.0.1</td>
+              <td><span class="sev-chip sev-low">LOW</span></td>
+              <td class="msg">Django Potential account hijack via password reset form</td>
+              <td class="file">requirements.txt</td>
+              <td style="font-family:var(--mono);font-size:9px;color:var(--text4)">2020-01-16</td>
+            </tr><tr>
+              <td class="mono"><a href="https://osv.dev/vulnerability/GHSA-wqjj-hx84-v449" target="_blank" style="color:var(--osv)">GHSA-wqjj-hx84-v449</a></td>
+              <td class="mono" style="color:var(--blue)">CVE-2014-0474</td>
+              <td><strong style="font-size:11px">django</strong> <span class="badge badge-blue">PyPI</span></td>
+              <td class="ver" style="color:var(--red)">1.2</td>
+              <td class="ver" style="color:var(--green)">1.4.11, 1.5.6, 1.6.3</td>
+              <td><span class="sev-chip sev-low">LOW</span></td>
+              <td class="msg">Django Vulnerable to MySQL Injection</td>
+              <td class="file">requirements.txt</td>
+              <td style="font-family:var(--mono);font-size:9px;color:var(--text4)">2022-05-17</td>
+            </tr><tr>
+              <td class="mono"><a href="https://osv.dev/vulnerability/GHSA-wxg3-mfph-qg9w" target="_blank" style="color:var(--osv)">GHSA-wxg3-mfph-qg9w</a></td>
+              <td class="mono" style="color:var(--blue)">CVE-2011-4138</td>
+              <td><strong style="font-size:11px">django</strong> <span class="badge badge-blue">PyPI</span></td>
+              <td class="ver" style="color:var(--red)">1.2</td>
+              <td class="ver" style="color:var(--green)">1.2.7, 1.3.1</td>
+              <td><span class="sev-chip sev-low">LOW</span></td>
+              <td class="msg">Django Might Allow CSRF Requests via URL Verification</td>
+              <td class="file">requirements.txt</td>
+              <td style="font-family:var(--mono);font-size:9px;color:var(--text4)">2022-05-14</td>
+            </tr><tr>
+              <td class="mono"><a href="https://osv.dev/vulnerability/GHSA-x88j-93vc-wpmp" target="_blank" style="color:var(--osv)">GHSA-x88j-93vc-wpmp</a></td>
+              <td class="mono" style="color:var(--blue)">CVE-2011-4136</td>
+              <td><strong style="font-size:11px">django</strong> <span class="badge badge-blue">PyPI</span></td>
+              <td class="ver" style="color:var(--red)">1.2</td>
+              <td class="ver" style="color:var(--green)">1.2.7, 1.3.1</td>
+              <td><span class="sev-chip sev-low">LOW</span></td>
+              <td class="msg">Session manipulation in Django</td>
+              <td class="file">requirements.txt</td>
+              <td style="font-family:var(--mono);font-size:9px;color:var(--text4)">2018-07-23</td>
+            </tr><tr>
+              <td class="mono"><a href="https://osv.dev/vulnerability/PYSEC-2018-66" target="_blank" style="color:var(--osv)">PYSEC-2018-66</a></td>
+              <td class="mono" style="color:var(--blue)">CVE-2018-1000656</td>
+              <td><strong style="font-size:11px">flask</strong> <span class="badge badge-blue">PyPI</span></td>
+              <td class="ver" style="color:var(--red)">0.5</td>
+              <td class="ver" style="color:var(--green)">0.12.3</td>
+              <td><span class="sev-chip sev-unknown">UNKNOWN</span></td>
+              <td class="msg">The Pallets Project flask version Before 0.12.3 contains a CWE-20: Imp</td>
+              <td class="file">requirements.txt</td>
+              <td style="font-family:var(--mono);font-size:9px;color:var(--text4)">2018-08-20</td>
+            </tr><tr>
+              <td class="mono"><a href="https://osv.dev/vulnerability/PYSEC-2019-179" target="_blank" style="color:var(--osv)">PYSEC-2019-179</a></td>
+              <td class="mono" style="color:var(--blue)">CVE-2019-1010083</td>
+              <td><strong style="font-size:11px">flask</strong> <span class="badge badge-blue">PyPI</span></td>
+              <td class="ver" style="color:var(--red)">0.5</td>
+              <td class="ver" style="color:var(--green)">1.0</td>
+              <td><span class="sev-chip sev-unknown">UNKNOWN</span></td>
+              <td class="msg">The Pallets Project Flask before 1.0 is affected by: unexpected memory</td>
+              <td class="file">requirements.txt</td>
+              <td style="font-family:var(--mono);font-size:9px;color:var(--text4)">2019-07-17</td>
+            </tr><tr>
+              <td class="mono"><a href="https://osv.dev/vulnerability/PYSEC-2023-62" target="_blank" style="color:var(--osv)">PYSEC-2023-62</a></td>
+              <td class="mono" style="color:var(--blue)">CVE-2023-30861</td>
+              <td><strong style="font-size:11px">flask</strong> <span class="badge badge-blue">PyPI</span></td>
+              <td class="ver" style="color:var(--red)">0.5</td>
+              <td class="ver" style="color:var(--green)">70f906c51ce49c485f1d355703e9cc3386b1cc2b, afd63b16170b7c047f5758eb910c416511e9c965, 2.2.5, 2.3.2</td>
+              <td><span class="sev-chip sev-unknown">UNKNOWN</span></td>
+              <td class="msg">Flask is a lightweight WSGI web application framework. When all of the</td>
+              <td class="file">requirements.txt</td>
+              <td style="font-family:var(--mono);font-size:9px;color:var(--text4)">2023-05-02</td>
+            </tr><tr>
+              <td class="mono"><a href="https://osv.dev/vulnerability/PYSEC-2010-12" target="_blank" style="color:var(--osv)">PYSEC-2010-12</a></td>
+              <td class="mono" style="color:var(--blue)">CVE-2010-3082</td>
+              <td><strong style="font-size:11px">django</strong> <span class="badge badge-blue">PyPI</span></td>
+              <td class="ver" style="color:var(--red)">1.2</td>
+              <td class="ver" style="color:var(--green)">1.2.2</td>
+              <td><span class="sev-chip sev-unknown">UNKNOWN</span></td>
+              <td class="msg">Cross-site scripting (XSS) vulnerability in Django 1.2.x before 1.2.2 </td>
+              <td class="file">requirements.txt</td>
+              <td style="font-family:var(--mono);font-size:9px;color:var(--text4)">2010-09-14</td>
+            </tr><tr>
+              <td class="mono"><a href="https://osv.dev/vulnerability/PYSEC-2011-1" target="_blank" style="color:var(--osv)">PYSEC-2011-1</a></td>
+              <td class="mono" style="color:var(--blue)">CVE-2011-4136</td>
+              <td><strong style="font-size:11px">django</strong> <span class="badge badge-blue">PyPI</span></td>
+              <td class="ver" style="color:var(--red)">1.2</td>
+              <td class="ver" style="color:var(--green)">1.2.7, 1.3.1</td>
+              <td><span class="sev-chip sev-unknown">UNKNOWN</span></td>
+              <td class="msg">django.contrib.sessions in Django before 1.2.7 and 1.3.x before 1.3.1,</td>
+              <td class="file">requirements.txt</td>
+              <td style="font-family:var(--mono);font-size:9px;color:var(--text4)">2011-10-19</td>
+            </tr><tr>
+              <td class="mono"><a href="https://osv.dev/vulnerability/PYSEC-2011-10" target="_blank" style="color:var(--osv)">PYSEC-2011-10</a></td>
+              <td class="mono" style="color:var(--blue)">CVE-2011-0696</td>
+              <td><strong style="font-size:11px">django</strong> <span class="badge badge-blue">PyPI</span></td>
+              <td class="ver" style="color:var(--red)">1.2</td>
+              <td class="ver" style="color:var(--green)">1.1.4, 1.2.5</td>
+              <td><span class="sev-chip sev-unknown">UNKNOWN</span></td>
+              <td class="msg">Django 1.1.x before 1.1.4 and 1.2.x before 1.2.5 does not properly val</td>
+              <td class="file">requirements.txt</td>
+              <td style="font-family:var(--mono);font-size:9px;color:var(--text4)">2011-02-14</td>
+            </tr><tr>
+              <td class="mono"><a href="https://osv.dev/vulnerability/PYSEC-2011-11" target="_blank" style="color:var(--osv)">PYSEC-2011-11</a></td>
+              <td class="mono" style="color:var(--blue)">CVE-2011-0697</td>
+              <td><strong style="font-size:11px">django</strong> <span class="badge badge-blue">PyPI</span></td>
+              <td class="ver" style="color:var(--red)">1.2</td>
+              <td class="ver" style="color:var(--green)">1.1.4, 1.2.5</td>
+              <td><span class="sev-chip sev-unknown">UNKNOWN</span></td>
+              <td class="msg">Cross-site scripting (XSS) vulnerability in Django 1.1.x before 1.1.4 </td>
+              <td class="file">requirements.txt</td>
+              <td style="font-family:var(--mono);font-size:9px;color:var(--text4)">2011-02-14</td>
+            </tr><tr>
+              <td class="mono"><a href="https://osv.dev/vulnerability/PYSEC-2011-12" target="_blank" style="color:var(--osv)">PYSEC-2011-12</a></td>
+              <td class="mono" style="color:var(--blue)">CVE-2011-0698</td>
+              <td><strong style="font-size:11px">django</strong> <span class="badge badge-blue">PyPI</span></td>
+              <td class="ver" style="color:var(--red)">1.2</td>
+              <td class="ver" style="color:var(--green)">1.1.4, 1.2.5</td>
+              <td><span class="sev-chip sev-unknown">UNKNOWN</span></td>
+              <td class="msg">Directory traversal vulnerability in Django 1.1.x before 1.1.4 and 1.2</td>
+              <td class="file">requirements.txt</td>
+              <td style="font-family:var(--mono);font-size:9px;color:var(--text4)">2011-02-14</td>
+            </tr><tr>
+              <td class="mono"><a href="https://osv.dev/vulnerability/PYSEC-2011-2" target="_blank" style="color:var(--osv)">PYSEC-2011-2</a></td>
+              <td class="mono" style="color:var(--blue)">CVE-2011-4137</td>
+              <td><strong style="font-size:11px">django</strong> <span class="badge badge-blue">PyPI</span></td>
+              <td class="ver" style="color:var(--red)">1.2</td>
+              <td class="ver" style="color:var(--green)">1.2.7, 1.3.1</td>
+              <td><span class="sev-chip sev-unknown">UNKNOWN</span></td>
+              <td class="msg">The verify_exists functionality in the URLField implementation in Djan</td>
+              <td class="file">requirements.txt</td>
+              <td style="font-family:var(--mono);font-size:9px;color:var(--text4)">2011-10-19</td>
+            </tr><tr>
+              <td class="mono"><a href="https://osv.dev/vulnerability/PYSEC-2011-3" target="_blank" style="color:var(--osv)">PYSEC-2011-3</a></td>
+              <td class="mono" style="color:var(--blue)">CVE-2011-4138</td>
+              <td><strong style="font-size:11px">django</strong> <span class="badge badge-blue">PyPI</span></td>
+              <td class="ver" style="color:var(--red)">1.2</td>
+              <td class="ver" style="color:var(--green)">1.2.7, 1.3.1</td>
+              <td><span class="sev-chip sev-unknown">UNKNOWN</span></td>
+              <td class="msg">The verify_exists functionality in the URLField implementation in Djan</td>
+              <td class="file">requirements.txt</td>
+              <td style="font-family:var(--mono);font-size:9px;color:var(--text4)">2011-10-19</td>
+            </tr><tr>
+              <td class="mono"><a href="https://osv.dev/vulnerability/PYSEC-2011-4" target="_blank" style="color:var(--osv)">PYSEC-2011-4</a></td>
+              <td class="mono" style="color:var(--blue)">CVE-2011-4139</td>
+              <td><strong style="font-size:11px">django</strong> <span class="badge badge-blue">PyPI</span></td>
+              <td class="ver" style="color:var(--red)">1.2</td>
+              <td class="ver" style="color:var(--green)">1.2.7, 1.3.1</td>
+              <td><span class="sev-chip sev-unknown">UNKNOWN</span></td>
+              <td class="msg">Django before 1.2.7 and 1.3.x before 1.3.1 uses a request's HTTP Host </td>
+              <td class="file">requirements.txt</td>
+              <td style="font-family:var(--mono);font-size:9px;color:var(--text4)">2011-10-19</td>
+            </tr><tr>
+              <td class="mono"><a href="https://osv.dev/vulnerability/PYSEC-2011-5" target="_blank" style="color:var(--osv)">PYSEC-2011-5</a></td>
+              <td class="mono" style="color:var(--blue)">CVE-2011-4140</td>
+              <td><strong style="font-size:11px">django</strong> <span class="badge badge-blue">PyPI</span></td>
+              <td class="ver" style="color:var(--red)">1.2</td>
+              <td class="ver" style="color:var(--green)">1.2.7, 1.3.1</td>
+              <td><span class="sev-chip sev-unknown">UNKNOWN</span></td>
+              <td class="msg">The CSRF protection mechanism in Django through 1.2.7 and 1.3.x throug</td>
+              <td class="file">requirements.txt</td>
+              <td style="font-family:var(--mono);font-size:9px;color:var(--text4)">2011-10-19</td>
+            </tr><tr>
+              <td class="mono"><a href="https://osv.dev/vulnerability/PYSEC-2011-8" target="_blank" style="color:var(--osv)">PYSEC-2011-8</a></td>
+              <td class="mono" style="color:var(--blue)">CVE-2010-4534</td>
+              <td><strong style="font-size:11px">django</strong> <span class="badge badge-blue">PyPI</span></td>
+              <td class="ver" style="color:var(--red)">1.2</td>
+              <td class="ver" style="color:var(--green)">1.1.3, 1.2.4</td>
+              <td><span class="sev-chip sev-unknown">UNKNOWN</span></td>
+              <td class="msg">The administrative interface in django.contrib.admin in Django before </td>
+              <td class="file">requirements.txt</td>
+              <td style="font-family:var(--mono);font-size:9px;color:var(--text4)">2011-01-10</td>
+            </tr><tr>
+              <td class="mono"><a href="https://osv.dev/vulnerability/PYSEC-2011-9" target="_blank" style="color:var(--osv)">PYSEC-2011-9</a></td>
+              <td class="mono" style="color:var(--blue)">CVE-2010-4535</td>
+              <td><strong style="font-size:11px">django</strong> <span class="badge badge-blue">PyPI</span></td>
+              <td class="ver" style="color:var(--red)">1.2</td>
+              <td class="ver" style="color:var(--green)">1.1.3, 1.2.4</td>
+              <td><span class="sev-chip sev-unknown">UNKNOWN</span></td>
+              <td class="msg">The password reset functionality in django.contrib.auth in Django befo</td>
+              <td class="file">requirements.txt</td>
+              <td style="font-family:var(--mono);font-size:9px;color:var(--text4)">2011-01-10</td>
+            </tr><tr>
+              <td class="mono"><a href="https://osv.dev/vulnerability/PYSEC-2012-2" target="_blank" style="color:var(--osv)">PYSEC-2012-2</a></td>
+              <td class="mono" style="color:var(--blue)">CVE-2012-3442</td>
+              <td><strong style="font-size:11px">django</strong> <span class="badge badge-blue">PyPI</span></td>
+              <td class="ver" style="color:var(--red)">1.2</td>
+              <td class="ver" style="color:var(--green)">1.3.2, 1.4.1</td>
+              <td><span class="sev-chip sev-unknown">UNKNOWN</span></td>
+              <td class="msg">The (1) django.http.HttpResponseRedirect and (2) django.http.HttpRespo</td>
+              <td class="file">requirements.txt</td>
+              <td style="font-family:var(--mono);font-size:9px;color:var(--text4)">2012-07-31</td>
+            </tr><tr>
+              <td class="mono"><a href="https://osv.dev/vulnerability/PYSEC-2012-3" target="_blank" style="color:var(--osv)">PYSEC-2012-3</a></td>
+              <td class="mono" style="color:var(--blue)">CVE-2012-3443</td>
+              <td><strong style="font-size:11px">django</strong> <span class="badge badge-blue">PyPI</span></td>
+              <td class="ver" style="color:var(--red)">1.2</td>
+              <td class="ver" style="color:var(--green)">1.3.2, 1.4.1</td>
+              <td><span class="sev-chip sev-unknown">UNKNOWN</span></td>
+              <td class="msg">The django.forms.ImageField class in the form system in Django before </td>
+              <td class="file">requirements.txt</td>
+              <td style="font-family:var(--mono);font-size:9px;color:var(--text4)">2012-07-31</td>
+            </tr><tr>
+              <td class="mono"><a href="https://osv.dev/vulnerability/PYSEC-2012-4" target="_blank" style="color:var(--osv)">PYSEC-2012-4</a></td>
+              <td class="mono" style="color:var(--blue)">CVE-2012-3444</td>
+              <td><strong style="font-size:11px">django</strong> <span class="badge badge-blue">PyPI</span></td>
+              <td class="ver" style="color:var(--red)">1.2</td>
+              <td class="ver" style="color:var(--green)">1.3.2, 1.4.1</td>
+              <td><span class="sev-chip sev-unknown">UNKNOWN</span></td>
+              <td class="msg">The get_image_dimensions function in the image-handling functionality </td>
+              <td class="file">requirements.txt</td>
+              <td style="font-family:var(--mono);font-size:9px;color:var(--text4)">2012-07-31</td>
+            </tr><tr>
+              <td class="mono"><a href="https://osv.dev/vulnerability/PYSEC-2014-1" target="_blank" style="color:var(--osv)">PYSEC-2014-1</a></td>
+              <td class="mono" style="color:var(--blue)">CVE-2014-0472</td>
+              <td><strong style="font-size:11px">django</strong> <span class="badge badge-blue">PyPI</span></td>
+              <td class="ver" style="color:var(--red)">1.2</td>
+              <td class="ver" style="color:var(--green)">1.4.11, 1.5.6, 1.6.3</td>
+              <td><span class="sev-chip sev-unknown">UNKNOWN</span></td>
+              <td class="msg">The django.core.urlresolvers.reverse function in Django before 1.4.11,</td>
+              <td class="file">requirements.txt</td>
+              <td style="font-family:var(--mono);font-size:9px;color:var(--text4)">2014-04-23</td>
+            </tr><tr>
+              <td class="mono"><a href="https://osv.dev/vulnerability/PYSEC-2014-2" target="_blank" style="color:var(--osv)">PYSEC-2014-2</a></td>
+              <td class="mono" style="color:var(--blue)">CVE-2014-0473</td>
+              <td><strong style="font-size:11px">django</strong> <span class="badge badge-blue">PyPI</span></td>
+              <td class="ver" style="color:var(--red)">1.2</td>
+              <td class="ver" style="color:var(--green)">1.4.11, 1.5.6, 1.6.3</td>
+              <td><span class="sev-chip sev-unknown">UNKNOWN</span></td>
+              <td class="msg">The caching framework in Django before 1.4.11, 1.5.x before 1.5.6, 1.6</td>
+              <td class="file">requirements.txt</td>
+              <td style="font-family:var(--mono);font-size:9px;color:var(--text4)">2014-04-23</td>
+            </tr><tr>
+              <td class="mono"><a href="https://osv.dev/vulnerability/PYSEC-2014-3" target="_blank" style="color:var(--osv)">PYSEC-2014-3</a></td>
+              <td class="mono" style="color:var(--blue)">CVE-2014-0474</td>
+              <td><strong style="font-size:11px">django</strong> <span class="badge badge-blue">PyPI</span></td>
+              <td class="ver" style="color:var(--red)">1.2</td>
+              <td class="ver" style="color:var(--green)">1.4.11, 1.5.6, 1.6.3</td>
+              <td><span class="sev-chip sev-unknown">UNKNOWN</span></td>
+              <td class="msg">The (1) FilePathField, (2) GenericIPAddressField, and (3) IPAddressFie</td>
+              <td class="file">requirements.txt</td>
+              <td style="font-family:var(--mono);font-size:9px;color:var(--text4)">2014-04-23</td>
+            </tr><tr>
+              <td class="mono"><a href="https://osv.dev/vulnerability/PYSEC-2014-4" target="_blank" style="color:var(--osv)">PYSEC-2014-4</a></td>
+              <td class="mono" style="color:var(--blue)">CVE-2014-0480</td>
+              <td><strong style="font-size:11px">django</strong> <span class="badge badge-blue">PyPI</span></td>
+              <td class="ver" style="color:var(--red)">1.2</td>
+              <td class="ver" style="color:var(--green)">1.4.14, 1.5.9, 1.6.6</td>
+              <td><span class="sev-chip sev-unknown">UNKNOWN</span></td>
+              <td class="msg">The core.urlresolvers.reverse function in Django before 1.4.14, 1.5.x </td>
+              <td class="file">requirements.txt</td>
+              <td style="font-family:var(--mono);font-size:9px;color:var(--text4)">2014-08-26</td>
+            </tr><tr>
+              <td class="mono"><a href="https://osv.dev/vulnerability/PYSEC-2014-5" target="_blank" style="color:var(--osv)">PYSEC-2014-5</a></td>
+              <td class="mono" style="color:var(--blue)">CVE-2014-0481</td>
+              <td><strong style="font-size:11px">django</strong> <span class="badge badge-blue">PyPI</span></td>
+              <td class="ver" style="color:var(--red)">1.2</td>
+              <td class="ver" style="color:var(--green)">1.4.14, 1.5.9, 1.6.6</td>
+              <td><span class="sev-chip sev-unknown">UNKNOWN</span></td>
+              <td class="msg">The default configuration for the file upload handling system in Djang</td>
+              <td class="file">requirements.txt</td>
+              <td style="font-family:var(--mono);font-size:9px;color:var(--text4)">2014-08-26</td>
+            </tr><tr>
+              <td class="mono"><a href="https://osv.dev/vulnerability/PYSEC-2014-6" target="_blank" style="color:var(--osv)">PYSEC-2014-6</a></td>
+              <td class="mono" style="color:var(--blue)">CVE-2014-0482</td>
+              <td><strong style="font-size:11px">django</strong> <span class="badge badge-blue">PyPI</span></td>
+              <td class="ver" style="color:var(--red)">1.2</td>
+              <td class="ver" style="color:var(--green)">1.4.14, 1.5.9, 1.6.6</td>
+              <td><span class="sev-chip sev-unknown">UNKNOWN</span></td>
+              <td class="msg">The contrib.auth.middleware.RemoteUserMiddleware middleware in Django </td>
+              <td class="file">requirements.txt</td>
+              <td style="font-family:var(--mono);font-size:9px;color:var(--text4)">2014-08-26</td>
+            </tr><tr>
+              <td class="mono"><a href="https://osv.dev/vulnerability/PYSEC-2014-7" target="_blank" style="color:var(--osv)">PYSEC-2014-7</a></td>
+              <td class="mono" style="color:var(--blue)">CVE-2014-0483</td>
+              <td><strong style="font-size:11px">django</strong> <span class="badge badge-blue">PyPI</span></td>
+              <td class="ver" style="color:var(--red)">1.2</td>
+              <td class="ver" style="color:var(--green)">2b31342cdf14fc20e07c43d258f1e7334ad664a6, 1.4.14, 1.5.9, 1.6.6</td>
+              <td><span class="sev-chip sev-unknown">UNKNOWN</span></td>
+              <td class="msg">The administrative interface (contrib.admin) in Django before 1.4.14, </td>
+              <td class="file">requirements.txt</td>
+              <td style="font-family:var(--mono);font-size:9px;color:var(--text4)">2014-08-26</td>
+            </tr><tr>
+              <td class="mono"><a href="https://osv.dev/vulnerability/PYSEC-2015-10" target="_blank" style="color:var(--osv)">PYSEC-2015-10</a></td>
+              <td class="mono" style="color:var(--blue)">CVE-2015-5144</td>
+              <td><strong style="font-size:11px">django</strong> <span class="badge badge-blue">PyPI</span></td>
+              <td class="ver" style="color:var(--red)">1.2</td>
+              <td class="ver" style="color:var(--green)">1.4.21, 1.7.9, 1.8.3</td>
+              <td><span class="sev-chip sev-unknown">UNKNOWN</span></td>
+              <td class="msg">Django before 1.4.21, 1.5.x through 1.6.x, 1.7.x before 1.7.9, and 1.8</td>
+              <td class="file">requirements.txt</td>
+              <td style="font-family:var(--mono);font-size:9px;color:var(--text4)">2015-07-14</td>
+            </tr><tr>
+              <td class="mono"><a href="https://osv.dev/vulnerability/PYSEC-2015-11" target="_blank" style="color:var(--osv)">PYSEC-2015-11</a></td>
+              <td class="mono" style="color:var(--blue)">CVE-2015-8213</td>
+              <td><strong style="font-size:11px">django</strong> <span class="badge badge-blue">PyPI</span></td>
+              <td class="ver" style="color:var(--red)">1.2</td>
+              <td class="ver" style="color:var(--green)">316bc3fc9437c5960c24baceb93c73f1939711e4, 1.7.11, 1.8.7, 1.9rc2</td>
+              <td><span class="sev-chip sev-unknown">UNKNOWN</span></td>
+              <td class="msg">The get_format function in utils/formats.py in Django before 1.7.x bef</td>
+              <td class="file">requirements.txt</td>
+              <td style="font-family:var(--mono);font-size:9px;color:var(--text4)">2015-12-07</td>
+            </tr><tr>
+              <td class="mono"><a href="https://osv.dev/vulnerability/PYSEC-2015-20" target="_blank" style="color:var(--osv)">PYSEC-2015-20</a></td>
+              <td class="mono" style="color:var(--blue)">CVE-2015-5143</td>
+              <td><strong style="font-size:11px">django</strong> <span class="badge badge-blue">PyPI</span></td>
+              <td class="ver" style="color:var(--red)">1.2</td>
+              <td class="ver" style="color:var(--green)">1.4.21, 1.7.9, 1.8.3</td>
+              <td><span class="sev-chip sev-unknown">UNKNOWN</span></td>
+              <td class="msg">The session backends in Django before 1.4.21, 1.5.x through 1.6.x, 1.7</td>
+              <td class="file">requirements.txt</td>
+              <td style="font-family:var(--mono);font-size:9px;color:var(--text4)">2015-07-14</td>
+            </tr><tr>
+              <td class="mono"><a href="https://osv.dev/vulnerability/PYSEC-2015-4" target="_blank" style="color:var(--osv)">PYSEC-2015-4</a></td>
+              <td class="mono" style="color:var(--blue)">CVE-2015-0219</td>
+              <td><strong style="font-size:11px">django</strong> <span class="badge badge-blue">PyPI</span></td>
+              <td class="ver" style="color:var(--red)">1.2</td>
+              <td class="ver" style="color:var(--green)">1.4.18, 1.6.10, 1.7.3</td>
+              <td><span class="sev-chip sev-unknown">UNKNOWN</span></td>
+              <td class="msg">Django before 1.4.18, 1.6.x before 1.6.10, and 1.7.x before 1.7.3 allo</td>
+              <td class="file">requirements.txt</td>
+              <td style="font-family:var(--mono);font-size:9px;color:var(--text4)">2015-01-16</td>
+            </tr><tr>
+              <td class="mono"><a href="https://osv.dev/vulnerability/PYSEC-2015-5" target="_blank" style="color:var(--osv)">PYSEC-2015-5</a></td>
+              <td class="mono" style="color:var(--blue)">CVE-2015-0220</td>
+              <td><strong style="font-size:11px">django</strong> <span class="badge badge-blue">PyPI</span></td>
+              <td class="ver" style="color:var(--red)">1.2</td>
+              <td class="ver" style="color:var(--green)">1.4.18, 1.6.10, 1.7.3</td>
+              <td><span class="sev-chip sev-unknown">UNKNOWN</span></td>
+              <td class="msg">The django.util.http.is_safe_url function in Django before 1.4.18, 1.6</td>
+              <td class="file">requirements.txt</td>
+              <td style="font-family:var(--mono);font-size:9px;color:var(--text4)">2015-01-16</td>
+            </tr><tr>
+              <td class="mono"><a href="https://osv.dev/vulnerability/PYSEC-2015-6" target="_blank" style="color:var(--osv)">PYSEC-2015-6</a></td>
+              <td class="mono" style="color:var(--blue)">CVE-2015-0221</td>
+              <td><strong style="font-size:11px">django</strong> <span class="badge badge-blue">PyPI</span></td>
+              <td class="ver" style="color:var(--red)">1.2</td>
+              <td class="ver" style="color:var(--green)">1.4.18, 1.6.10, 1.7.3</td>
+              <td><span class="sev-chip sev-unknown">UNKNOWN</span></td>
+              <td class="msg">The django.views.static.serve view in Django before 1.4.18, 1.6.x befo</td>
+              <td class="file">requirements.txt</td>
+              <td style="font-family:var(--mono);font-size:9px;color:var(--text4)">2015-01-16</td>
+            </tr><tr>
+              <td class="mono"><a href="https://osv.dev/vulnerability/PYSEC-2015-7" target="_blank" style="color:var(--osv)">PYSEC-2015-7</a></td>
+              <td class="mono" style="color:var(--blue)">CVE-2015-0222</td>
+              <td><strong style="font-size:11px">django</strong> <span class="badge badge-blue">PyPI</span></td>
+              <td class="ver" style="color:var(--red)">1.2</td>
+              <td class="ver" style="color:var(--green)">1.4.18, 1.6.10, 1.7.3</td>
+              <td><span class="sev-chip sev-unknown">UNKNOWN</span></td>
+              <td class="msg">ModelMultipleChoiceField in Django 1.6.x before 1.6.10 and 1.7.x befor</td>
+              <td class="file">requirements.txt</td>
+              <td style="font-family:var(--mono);font-size:9px;color:var(--text4)">2015-01-16</td>
+            </tr><tr>
+              <td class="mono"><a href="https://osv.dev/vulnerability/PYSEC-2015-8" target="_blank" style="color:var(--osv)">PYSEC-2015-8</a></td>
+              <td class="mono" style="color:var(--blue)">CVE-2015-2241</td>
+              <td><strong style="font-size:11px">django</strong> <span class="badge badge-blue">PyPI</span></td>
+              <td class="ver" style="color:var(--red)">1.2</td>
+              <td class="ver" style="color:var(--green)">1.7.6, 1.8b2</td>
+              <td><span class="sev-chip sev-unknown">UNKNOWN</span></td>
+              <td class="msg">Cross-site scripting (XSS) vulnerability in the contents function in a</td>
+              <td class="file">requirements.txt</td>
+              <td style="font-family:var(--mono);font-size:9px;color:var(--text4)">2015-03-12</td>
+            </tr><tr>
+              <td class="mono"><a href="https://osv.dev/vulnerability/PYSEC-2015-9" target="_blank" style="color:var(--osv)">PYSEC-2015-9</a></td>
+              <td class="mono" style="color:var(--blue)">CVE-2015-2317</td>
+              <td><strong style="font-size:11px">django</strong> <span class="badge badge-blue">PyPI</span></td>
+              <td class="ver" style="color:var(--red)">1.2</td>
+              <td class="ver" style="color:var(--green)">1.4.20, 1.6.11, 1.7.7, 1.8c1</td>
+              <td><span class="sev-chip sev-unknown">UNKNOWN</span></td>
+              <td class="msg">The utils.http.is_safe_url function in Django before 1.4.20, 1.5.x, 1.</td>
+              <td class="file">requirements.txt</td>
+              <td style="font-family:var(--mono);font-size:9px;color:var(--text4)">2015-03-25</td>
+            </tr><tr>
+              <td class="mono"><a href="https://osv.dev/vulnerability/PYSEC-2016-15" target="_blank" style="color:var(--osv)">PYSEC-2016-15</a></td>
+              <td class="mono" style="color:var(--blue)">CVE-2016-2512</td>
+              <td><strong style="font-size:11px">django</strong> <span class="badge badge-blue">PyPI</span></td>
+              <td class="ver" style="color:var(--red)">1.2</td>
+              <td class="ver" style="color:var(--green)">c5544d289233f501917e25970c03ed444abbd4f0, 1.8.10, 1.9.3</td>
+              <td><span class="sev-chip sev-unknown">UNKNOWN</span></td>
+              <td class="msg">The utils.http.is_safe_url function in Django before 1.8.10 and 1.9.x </td>
+              <td class="file">requirements.txt</td>
+              <td style="font-family:var(--mono);font-size:9px;color:var(--text4)">2016-04-08</td>
+            </tr><tr>
+              <td class="mono"><a href="https://osv.dev/vulnerability/PYSEC-2016-16" target="_blank" style="color:var(--osv)">PYSEC-2016-16</a></td>
+              <td class="mono" style="color:var(--blue)">CVE-2016-2513</td>
+              <td><strong style="font-size:11px">django</strong> <span class="badge badge-blue">PyPI</span></td>
+              <td class="ver" style="color:var(--red)">1.2</td>
+              <td class="ver" style="color:var(--green)">67b46ba7016da2d259c1ecc7d666d11f5e1cfaab, 1.8.10, 1.9.3</td>
+              <td><span class="sev-chip sev-unknown">UNKNOWN</span></td>
+              <td class="msg">The password hasher in contrib/auth/hashers.py in Django before 1.8.10</td>
+              <td class="file">requirements.txt</td>
+              <td style="font-family:var(--mono);font-size:9px;color:var(--text4)">2016-04-08</td>
+            </tr><tr>
+              <td class="mono"><a href="https://osv.dev/vulnerability/PYSEC-2016-18" target="_blank" style="color:var(--osv)">PYSEC-2016-18</a></td>
+              <td class="mono" style="color:var(--blue)">CVE-2016-9014</td>
+              <td><strong style="font-size:11px">django</strong> <span class="badge badge-blue">PyPI</span></td>
+              <td class="ver" style="color:var(--red)">1.2</td>
+              <td class="ver" style="color:var(--green)">1.8.16, 1.9.11, 1.10.3</td>
+              <td><span class="sev-chip sev-unknown">UNKNOWN</span></td>
+              <td class="msg">Django before 1.8.x before 1.8.16, 1.9.x before 1.9.11, and 1.10.x bef</td>
+              <td class="file">requirements.txt</td>
+              <td style="font-family:var(--mono);font-size:9px;color:var(--text4)">2016-12-09</td>
+            </tr><tr>
+              <td class="mono"><a href="https://osv.dev/vulnerability/PYSEC-2016-2" target="_blank" style="color:var(--osv)">PYSEC-2016-2</a></td>
+              <td class="mono" style="color:var(--blue)">CVE-2016-6186</td>
+              <td><strong style="font-size:11px">django</strong> <span class="badge badge-blue">PyPI</span></td>
+              <td class="ver" style="color:var(--red)">1.2</td>
+              <td class="ver" style="color:var(--green)">d03bf6fe4e9bf5b07de62c1a271c4b41a7d3d158, f68e5a99164867ab0e071a936470958ed867479d, 1.8.14, 1.9.8, 1.10rc1</td>
+              <td><span class="sev-chip sev-unknown">UNKNOWN</span></td>
+              <td class="msg">Cross-site scripting (XSS) vulnerability in the dismissChangeRelatedOb</td>
+              <td class="file">requirements.txt</td>
+              <td style="font-family:var(--mono);font-size:9px;color:var(--text4)">2016-08-05</td>
+            </tr><tr>
+              <td class="mono"><a href="https://osv.dev/vulnerability/PYSEC-2016-3" target="_blank" style="color:var(--osv)">PYSEC-2016-3</a></td>
+              <td class="mono" style="color:var(--blue)">CVE-2016-7401</td>
+              <td><strong style="font-size:11px">django</strong> <span class="badge badge-blue">PyPI</span></td>
+              <td class="ver" style="color:var(--red)">1.2</td>
+              <td class="ver" style="color:var(--green)">1.8.15, 1.9.10</td>
+              <td><span class="sev-chip sev-unknown">UNKNOWN</span></td>
+              <td class="msg">The cookie parsing code in Django before 1.8.15 and 1.9.x before 1.9.1</td>
+              <td class="file">requirements.txt</td>
+              <td style="font-family:var(--mono);font-size:9px;color:var(--text4)">2016-10-03</td>
+            </tr><tr>
+              <td class="mono"><a href="https://osv.dev/vulnerability/PYSEC-2019-16" target="_blank" style="color:var(--osv)">PYSEC-2019-16</a></td>
+              <td class="mono" style="color:var(--blue)">CVE-2019-19844</td>
+              <td><strong style="font-size:11px">django</strong> <span class="badge badge-blue">PyPI</span></td>
+              <td class="ver" style="color:var(--red)">1.2</td>
+              <td class="ver" style="color:var(--green)">1.11.27, 2.2.9</td>
+              <td><span class="sev-chip sev-unknown">UNKNOWN</span></td>
+              <td class="msg">Django before 1.11.27, 2.x before 2.2.9, and 3.x before 3.0.1 allows a</td>
+              <td class="file">requirements.txt</td>
+              <td style="font-family:var(--mono);font-size:9px;color:var(--text4)">2019-12-18</td>
+            </tr><tr>
+              <td class="mono"><a href="https://osv.dev/vulnerability/PYSEC-2021-98" target="_blank" style="color:var(--osv)">PYSEC-2021-98</a></td>
+              <td class="mono" style="color:var(--blue)">CVE-2021-33203</td>
+              <td><strong style="font-size:11px">django</strong> <span class="badge badge-blue">PyPI</span></td>
+              <td class="ver" style="color:var(--red)">1.2</td>
+              <td class="ver" style="color:var(--green)">2.2.24, 3.1.12, 3.2.4</td>
+              <td><span class="sev-chip sev-unknown">UNKNOWN</span></td>
+              <td class="msg">Django before 2.2.24, 3.x before 3.1.12, and 3.2.x before 3.2.4 has a </td>
+              <td class="file">requirements.txt</td>
+              <td style="font-family:var(--mono);font-size:9px;color:var(--text4)">2021-06-08</td>
+            </tr>
+      </table>
+    </div>
+  </div>
+</div>
+</section>
+
+<div class="section-divider"></div>
+
+
+<section class="page-section white" id="comparison">
+<div class="container">
+  <div class="section-label">Tool Comparison</div>
+  <h2 class="page-title">Snyk vs OSV.dev Analysis</h2>
+  <p class="page-desc">CVE overlap and unique findings across both scanning tools.</p>
+
+  <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-bottom:20px;" class="fade-in">
+    <div class="stat-card" data-accent="purple">
+      <div class="sc-label">CVE Overlap</div>
+      <div class="sc-num" style="color:var(--purple)">0</div>
+      <div class="sc-tag" style="color:var(--text4)">Confirmed by both</div>
+    </div>
+    <div class="stat-card" data-accent="snyk">
+      <div class="sc-label">Snyk Only</div>
+      <div class="sc-num" style="color:var(--snyk)">0</div>
+      <div class="sc-tag" style="color:var(--text4)">Not in OSV.dev</div>
+    </div>
+    <div class="stat-card" data-accent="osv">
+      <div class="sc-label">OSV Only</div>
+      <div class="sc-num" style="color:var(--osv)">48</div>
+      <div class="sc-tag" style="color:var(--text4)">Not in Snyk</div>
+    </div>
+  </div>
+
+  <div style="display:grid;grid-template-columns:1fr 1fr;gap:16px;" class="fade-in">
+    <div class="card">
+      <div class="card-header">
+        <div class="card-title">Top Vulnerable Packages (Snyk)</div>
+        <span class="badge badge-snyk">SNYK</span>
+      </div>
+      <div class="card-body" style="padding:0 20px;">
+        <table class="metrics-table"><tr><td colspan="2" style="font-size:11px;color:var(--text4);padding:8px 0">No data</td></tr></table>
+      </div>
+    </div>
+    <div class="card">
+      <div class="card-header">
+        <div class="card-title">Top Vulnerable Packages (OSV)</div>
+        <span class="badge badge-osv">OSV</span>
+      </div>
+      <div class="card-body" style="padding:0 20px;">
+        <table class="metrics-table"><tr><td style="font-family:var(--mono);font-size:10px;color:var(--text2)">django</td><td style="font-family:var(--mono);font-size:10px;font-weight:700;color:var(--osv);text-align:right">78</td></tr><tr><td style="font-family:var(--mono);font-size:10px;color:var(--text2)">flask</td><td style="font-family:var(--mono);font-size:10px;font-weight:700;color:var(--osv);text-align:right">7</td></tr></table>
+      </div>
+    </div>
+  </div>
+</div>
+</section>
+
+<div class="section-divider"></div>
+
+
+<section class="page-section alt" id="findings">
+<div class="container">
+  <div class="section-label">Consolidated Ledger</div>
+  <h2 class="page-title">All Findings</h2>
+  <p class="page-desc">Unified view of all issues from Snyk and OSV.dev, sorted by severity.</p>
+
+  <div class="card fade-in">
+    <div class="card-header">
+      <div class="card-title">All Issues (85 total)</div>
+    </div>
+    <div class="card-body" style="padding:0;overflow-x:auto;">
+      <table class="issues-table">
+        <tr>
+          <th>Tool</th><th>Severity</th><th>CVE</th><th>Package</th>
+          <th>Installed</th><th>Fixed</th><th>Description</th><th>File</th>
+        </tr>
+        <tr>
+          <td><span class="badge badge-osv">OSV</span></td>
+          <td><span class="sev-chip sev-medium">MEDIUM</span></td>
+          <td class="mono" style="color:var(--blue)">CVE-2026-27205</td>
+          <td><strong style="font-size:11px">flask</strong></td>
+          <td class="ver" style="color:var(--red)">0.5</td>
+          <td class="ver" style="color:var(--green)">3.1.3</td>
+          <td class="msg">Flask session does not add `Vary: Cookie` header when accessed in some ways</td>
+          <td class="file">requirements.txt</td>
+        </tr><tr>
+          <td><span class="badge badge-osv">OSV</span></td>
+          <td><span class="sev-chip sev-low">LOW</span></td>
+          <td class="mono" style="color:var(--blue)">CVE-2018-1000656</td>
+          <td><strong style="font-size:11px">flask</strong></td>
+          <td class="ver" style="color:var(--red)">0.5</td>
+          <td class="ver" style="color:var(--green)">0.12.3</td>
+          <td class="msg">Flask is vulnerable to Denial of Service via incorrect encoding of JSON data</td>
+          <td class="file">requirements.txt</td>
+        </tr><tr>
+          <td><span class="badge badge-osv">OSV</span></td>
+          <td><span class="sev-chip sev-low">LOW</span></td>
+          <td class="mono" style="color:var(--blue)">CVE-2019-1010083</td>
+          <td><strong style="font-size:11px">flask</strong></td>
+          <td class="ver" style="color:var(--red)">0.5</td>
+          <td class="ver" style="color:var(--green)">1.0</td>
+          <td class="msg">Pallets Project Flask is vulnerable to Denial of Service via Unexpected memory usage</td>
+          <td class="file">requirements.txt</td>
+        </tr><tr>
+          <td><span class="badge badge-osv">OSV</span></td>
+          <td><span class="sev-chip sev-low">LOW</span></td>
+          <td class="mono" style="color:var(--blue)">CVE-2023-30861</td>
+          <td><strong style="font-size:11px">flask</strong></td>
+          <td class="ver" style="color:var(--red)">0.5</td>
+          <td class="ver" style="color:var(--green)">2.3.2</td>
+          <td class="msg">Flask vulnerable to possible disclosure of permanent session cookie due to missing Vary: Cookie head…</td>
+          <td class="file">requirements.txt</td>
+        </tr><tr>
+          <td><span class="badge badge-osv">OSV</span></td>
+          <td><span class="sev-chip sev-low">LOW</span></td>
+          <td class="mono" style="color:var(--blue)">CVE-2014-0481</td>
+          <td><strong style="font-size:11px">django</strong></td>
+          <td class="ver" style="color:var(--red)">1.2</td>
+          <td class="ver" style="color:var(--green)">1.4.14</td>
+          <td class="msg">Django denial of service via file upload naming</td>
+          <td class="file">requirements.txt</td>
+        </tr><tr>
+          <td><span class="badge badge-osv">OSV</span></td>
+          <td><span class="sev-chip sev-low">LOW</span></td>
+          <td class="mono" style="color:var(--blue)">CVE-2011-4137</td>
+          <td><strong style="font-size:11px">django</strong></td>
+          <td class="ver" style="color:var(--red)">1.2</td>
+          <td class="ver" style="color:var(--green)">1.2.7</td>
+          <td class="msg">Denial of service in django</td>
+          <td class="file">requirements.txt</td>
+        </tr><tr>
+          <td><span class="badge badge-osv">OSV</span></td>
+          <td><span class="sev-chip sev-low">LOW</span></td>
+          <td class="mono" style="color:var(--blue)">CVE-2012-3443</td>
+          <td><strong style="font-size:11px">django</strong></td>
+          <td class="ver" style="color:var(--red)">1.2</td>
+          <td class="ver" style="color:var(--green)">1.3.2</td>
+          <td class="msg">Django Image Field Vulnerable to Image Decompression Bombs</td>
+          <td class="file">requirements.txt</td>
+        </tr><tr>
+          <td><span class="badge badge-osv">OSV</span></td>
+          <td><span class="sev-chip sev-low">LOW</span></td>
+          <td class="mono" style="color:var(--blue)">CVE-2012-3444</td>
+          <td><strong style="font-size:11px">django</strong></td>
+          <td class="ver" style="color:var(--red)">1.2</td>
+          <td class="ver" style="color:var(--green)">1.3.2</td>
+          <td class="msg">Django vulnerable to Improper Restriction of Operations within the Bounds of a Memory Buffer</td>
+          <td class="file">requirements.txt</td>
+        </tr><tr>
+          <td><span class="badge badge-osv">OSV</span></td>
+          <td><span class="sev-chip sev-low">LOW</span></td>
+          <td class="mono" style="color:var(--blue)">CVE-2011-0696</td>
+          <td><strong style="font-size:11px">django</strong></td>
+          <td class="ver" style="color:var(--red)">1.2</td>
+          <td class="ver" style="color:var(--green)">1.1.4</td>
+          <td class="msg">Cross-site request forgery in Django</td>
+          <td class="file">requirements.txt</td>
+        </tr><tr>
+          <td><span class="badge badge-osv">OSV</span></td>
+          <td><span class="sev-chip sev-low">LOW</span></td>
+          <td class="mono" style="color:var(--blue)">CVE-2014-0482</td>
+          <td><strong style="font-size:11px">django</strong></td>
+          <td class="ver" style="color:var(--red)">1.2</td>
+          <td class="ver" style="color:var(--green)">1.4.14</td>
+          <td class="msg">Django Middleware Enables Session Hijacking</td>
+          <td class="file">requirements.txt</td>
+        </tr><tr>
+          <td><span class="badge badge-osv">OSV</span></td>
+          <td><span class="sev-chip sev-low">LOW</span></td>
+          <td class="mono" style="color:var(--blue)">CVE-2015-2241</td>
+          <td><strong style="font-size:11px">django</strong></td>
+          <td class="ver" style="color:var(--red)">1.2</td>
+          <td class="ver" style="color:var(--green)">1.7.6</td>
+          <td class="msg">Django Cross-site Scripting Vulnerability</td>
+          <td class="file">requirements.txt</td>
+        </tr><tr>
+          <td><span class="badge badge-osv">OSV</span></td>
+          <td><span class="sev-chip sev-low">LOW</span></td>
+          <td class="mono" style="color:var(--blue)">CVE-2021-33203</td>
+          <td><strong style="font-size:11px">django</strong></td>
+          <td class="ver" style="color:var(--red)">1.2</td>
+          <td class="ver" style="color:var(--green)">2.2.24</td>
+          <td class="msg">Path Traversal in Django</td>
+          <td class="file">requirements.txt</td>
+        </tr><tr>
+          <td><span class="badge badge-osv">OSV</span></td>
+          <td><span class="sev-chip sev-low">LOW</span></td>
+          <td class="mono" style="color:var(--blue)">CVE-2025-57833</td>
+          <td><strong style="font-size:11px">django</strong></td>
+          <td class="ver" style="color:var(--red)">1.2</td>
+          <td class="ver" style="color:var(--green)">4.2.24</td>
+          <td class="msg">Django is subject to SQL injection through its column aliases</td>
+          <td class="file">requirements.txt</td>
+        </tr><tr>
+          <td><span class="badge badge-osv">OSV</span></td>
+          <td><span class="sev-chip sev-low">LOW</span></td>
+          <td class="mono" style="color:var(--blue)">CVE-2012-3442</td>
+          <td><strong style="font-size:11px">django</strong></td>
+          <td class="ver" style="color:var(--red)">1.2</td>
+          <td class="ver" style="color:var(--green)">1.3.2</td>
+          <td class="msg">Django Allows Redirect via Data URL</td>
+          <td class="file">requirements.txt</td>
+        </tr><tr>
+          <td><span class="badge badge-osv">OSV</span></td>
+          <td><span class="sev-chip sev-low">LOW</span></td>
+          <td class="mono" style="color:var(--blue)">CVE-2015-2317</td>
+          <td><strong style="font-size:11px">django</strong></td>
+          <td class="ver" style="color:var(--red)">1.2</td>
+          <td class="ver" style="color:var(--green)">1.4.20</td>
+          <td class="msg">Django cross-site scripting (XSS) attack via user-supplied redirect URLs</td>
+          <td class="file">requirements.txt</td>
+        </tr><tr>
+          <td><span class="badge badge-osv">OSV</span></td>
+          <td><span class="sev-chip sev-low">LOW</span></td>
+          <td class="mono" style="color:var(--blue)">CVE-2011-0698</td>
+          <td><strong style="font-size:11px">django</strong></td>
+          <td class="ver" style="color:var(--red)">1.2</td>
+          <td class="ver" style="color:var(--green)">1.1.4</td>
+          <td class="msg">Directory traversal in Django</td>
+          <td class="file">requirements.txt</td>
+        </tr><tr>
+          <td><span class="badge badge-osv">OSV</span></td>
+          <td><span class="sev-chip sev-low">LOW</span></td>
+          <td class="mono" style="color:var(--blue)">CVE-2015-0219</td>
+          <td><strong style="font-size:11px">django</strong></td>
+          <td class="ver" style="color:var(--red)">1.2</td>
+          <td class="ver" style="color:var(--green)">1.4.18</td>
+          <td class="msg">Django WSGI Header Spoofing Vulnerability</td>
+          <td class="file">requirements.txt</td>
+        </tr><tr>
+          <td><span class="badge badge-osv">OSV</span></td>
+          <td><span class="sev-chip sev-low">LOW</span></td>
+          <td class="mono" style="color:var(--blue)">CVE-2010-4535</td>
+          <td><strong style="font-size:11px">django</strong></td>
+          <td class="ver" style="color:var(--red)">1.2</td>
+          <td class="ver" style="color:var(--green)">1.1.3</td>
+          <td class="msg">Improper date handling in Django</td>
+          <td class="file">requirements.txt</td>
+        </tr><tr>
+          <td><span class="badge badge-osv">OSV</span></td>
+          <td><span class="sev-chip sev-low">LOW</span></td>
+          <td class="mono" style="color:var(--blue)">CVE-2025-48432</td>
+          <td><strong style="font-size:11px">django</strong></td>
+          <td class="ver" style="color:var(--red)">1.2</td>
+          <td class="ver" style="color:var(--green)">5.2.2</td>
+          <td class="msg">Django Improper Output Neutralization for Logs vulnerability</td>
+          <td class="file">requirements.txt</td>
+        </tr><tr>
+          <td><span class="badge badge-osv">OSV</span></td>
+          <td><span class="sev-chip sev-low">LOW</span></td>
+          <td class="mono" style="color:var(--blue)">CVE-2014-0473</td>
+          <td><strong style="font-size:11px">django</strong></td>
+          <td class="ver" style="color:var(--red)">1.2</td>
+          <td class="ver" style="color:var(--green)">1.4.11</td>
+          <td class="msg">Django Reuses Cached CSRF Token</td>
+          <td class="file">requirements.txt</td>
+        </tr><tr>
+          <td><span class="badge badge-osv">OSV</span></td>
+          <td><span class="sev-chip sev-low">LOW</span></td>
+          <td class="mono" style="color:var(--blue)">CVE-2011-0697</td>
+          <td><strong style="font-size:11px">django</strong></td>
+          <td class="ver" style="color:var(--red)">1.2</td>
+          <td class="ver" style="color:var(--green)">1.1.4</td>
+          <td class="msg">Cross-site scripting in django</td>
+          <td class="file">requirements.txt</td>
+        </tr><tr>
+          <td><span class="badge badge-osv">OSV</span></td>
+          <td><span class="sev-chip sev-low">LOW</span></td>
+          <td class="mono" style="color:var(--blue)">CVE-2022-36359</td>
+          <td><strong style="font-size:11px">django</strong></td>
+          <td class="ver" style="color:var(--red)">1.2</td>
+          <td class="ver" style="color:var(--green)">3.2.15</td>
+          <td class="msg">Django vulnerable to Reflected File Download attack</td>
+          <td class="file">requirements.txt</td>
+        </tr><tr>
+          <td><span class="badge badge-osv">OSV</span></td>
+          <td><span class="sev-chip sev-low">LOW</span></td>
+          <td class="mono" style="color:var(--blue)">CVE-2016-6186</td>
+          <td><strong style="font-size:11px">django</strong></td>
+          <td class="ver" style="color:var(--red)">1.2</td>
+          <td class="ver" style="color:var(--green)">1.8.14</td>
+          <td class="msg">Django Cross-site scripting Vulnerability</td>
+          <td class="file">requirements.txt</td>
+        </tr><tr>
+          <td><span class="badge badge-osv">OSV</span></td>
+          <td><span class="sev-chip sev-low">LOW</span></td>
+          <td class="mono" style="color:var(--blue)">CVE-2016-7401</td>
+          <td><strong style="font-size:11px">django</strong></td>
+          <td class="ver" style="color:var(--red)">1.2</td>
+          <td class="ver" style="color:var(--green)">1.8.15</td>
+          <td class="msg">Django CSRF Protection Bypass</td>
+          <td class="file">requirements.txt</td>
+        </tr><tr>
+          <td><span class="badge badge-osv">OSV</span></td>
+          <td><span class="sev-chip sev-low">LOW</span></td>
+          <td class="mono" style="color:var(--blue)">CVE-2014-0480</td>
+          <td><strong style="font-size:11px">django</strong></td>
+          <td class="ver" style="color:var(--red)">1.2</td>
+          <td class="ver" style="color:var(--green)">1.4.14</td>
+          <td class="msg">Django Incorrectly Validates URLs</td>
+          <td class="file">requirements.txt</td>
+        </tr><tr>
+          <td><span class="badge badge-osv">OSV</span></td>
+          <td><span class="sev-chip sev-low">LOW</span></td>
+          <td class="mono" style="color:var(--blue)">CVE-2016-2513</td>
+          <td><strong style="font-size:11px">django</strong></td>
+          <td class="ver" style="color:var(--red)">1.2</td>
+          <td class="ver" style="color:var(--green)">1.8.10</td>
+          <td class="msg">Django User Enumeration Vulnerability</td>
+          <td class="file">requirements.txt</td>
+        </tr><tr>
+          <td><span class="badge badge-osv">OSV</span></td>
+          <td><span class="sev-chip sev-low">LOW</span></td>
+          <td class="mono" style="color:var(--blue)">CVE-2025-64459</td>
+          <td><strong style="font-size:11px">django</strong></td>
+          <td class="ver" style="color:var(--red)">1.2</td>
+          <td class="ver" style="color:var(--green)">5.2.8</td>
+          <td class="msg">Django vulnerable to SQL injection via _connector keyword argument in QuerySet and Q objects.</td>
+          <td class="file">requirements.txt</td>
+        </tr><tr>
+          <td><span class="badge badge-osv">OSV</span></td>
+          <td><span class="sev-chip sev-low">LOW</span></td>
+          <td class="mono" style="color:var(--blue)">CVE-2010-4534</td>
+          <td><strong style="font-size:11px">django</strong></td>
+          <td class="ver" style="color:var(--red)">1.2</td>
+          <td class="ver" style="color:var(--green)">1.1.3</td>
+          <td class="msg">Improper query string handling in Django</td>
+          <td class="file">requirements.txt</td>
+        </tr><tr>
+          <td><span class="badge badge-osv">OSV</span></td>
+          <td><span class="sev-chip sev-low">LOW</span></td>
+          <td class="mono" style="color:var(--blue)">CVE-2010-3082</td>
+          <td><strong style="font-size:11px">django</strong></td>
+          <td class="ver" style="color:var(--red)">1.2</td>
+          <td class="ver" style="color:var(--green)">1.2.2</td>
+          <td class="msg">Cross-site scripting in django</td>
+          <td class="file">requirements.txt</td>
+        </tr><tr>
+          <td><span class="badge badge-osv">OSV</span></td>
+          <td><span class="sev-chip sev-low">LOW</span></td>
+          <td class="mono" style="color:var(--blue)">CVE-2015-0220</td>
+          <td><strong style="font-size:11px">django</strong></td>
+          <td class="ver" style="color:var(--red)">1.2</td>
+          <td class="ver" style="color:var(--green)">1.4.18</td>
+          <td class="msg">Django Cross-site Scripting Vulnerability</td>
+          <td class="file">requirements.txt</td>
+        </tr><tr>
+          <td><span class="badge badge-osv">OSV</span></td>
+          <td><span class="sev-chip sev-low">LOW</span></td>
+          <td class="mono" style="color:var(--blue)">CVE-2015-5143</td>
+          <td><strong style="font-size:11px">django</strong></td>
+          <td class="ver" style="color:var(--red)">1.2</td>
+          <td class="ver" style="color:var(--green)">1.4.21</td>
+          <td class="msg">Django Denial-of-service by filling session store</td>
+          <td class="file">requirements.txt</td>
+        </tr><tr>
+          <td><span class="badge badge-osv">OSV</span></td>
+          <td><span class="sev-chip sev-low">LOW</span></td>
+          <td class="mono" style="color:var(--blue)">CVE-2011-4140</td>
+          <td><strong style="font-size:11px">django</strong></td>
+          <td class="ver" style="color:var(--red)">1.2</td>
+          <td class="ver" style="color:var(--green)">—</td>
+          <td class="msg">Django Cross-Site Request Forgery vulnerability</td>
+          <td class="file">requirements.txt</td>
+        </tr><tr>
+          <td><span class="badge badge-osv">OSV</span></td>
+          <td><span class="sev-chip sev-low">LOW</span></td>
+          <td class="mono" style="color:var(--blue)">CVE-2020-7471</td>
+          <td><strong style="font-size:11px">django</strong></td>
+          <td class="ver" style="color:var(--red)">1.2</td>
+          <td class="ver" style="color:var(--green)">1.11.28</td>
+          <td class="msg">SQL injection in Django</td>
+          <td class="file">requirements.txt</td>
+        </tr><tr>
+          <td><span class="badge badge-osv">OSV</span></td>
+          <td><span class="sev-chip sev-low">LOW</span></td>
+          <td class="mono" style="color:var(--blue)">CVE-2015-0221</td>
+          <td><strong style="font-size:11px">django</strong></td>
+          <td class="ver" style="color:var(--red)">1.2</td>
+          <td class="ver" style="color:var(--green)">1.4.18</td>
+          <td class="msg">Django DoS in django.views.static.serve</td>
+          <td class="file">requirements.txt</td>
+        </tr><tr>
+          <td><span class="badge badge-osv">OSV</span></td>
+          <td><span class="sev-chip sev-low">LOW</span></td>
+          <td class="mono" style="color:var(--blue)">CVE-2016-2512</td>
+          <td><strong style="font-size:11px">django</strong></td>
+          <td class="ver" style="color:var(--red)">1.2</td>
+          <td class="ver" style="color:var(--green)">1.8.10</td>
+          <td class="msg">Django XSS Vulnerability</td>
+          <td class="file">requirements.txt</td>
+        </tr><tr>
+          <td><span class="badge badge-osv">OSV</span></td>
+          <td><span class="sev-chip sev-low">LOW</span></td>
+          <td class="mono" style="color:var(--blue)">CVE-2015-5144</td>
+          <td><strong style="font-size:11px">django</strong></td>
+          <td class="ver" style="color:var(--red)">1.2</td>
+          <td class="ver" style="color:var(--green)">1.4.21</td>
+          <td class="msg">Django Vulnerable to HTTP Response Splitting Attack</td>
+          <td class="file">requirements.txt</td>
+        </tr><tr>
+          <td><span class="badge badge-osv">OSV</span></td>
+          <td><span class="sev-chip sev-low">LOW</span></td>
+          <td class="mono" style="color:var(--blue)">CVE-2025-64458</td>
+          <td><strong style="font-size:11px">django</strong></td>
+          <td class="ver" style="color:var(--red)">1.2</td>
+          <td class="ver" style="color:var(--green)">5.2.8</td>
+          <td class="msg">Django has a denial-of-service vulnerability in HttpResponseRedirect and HttpResponsePermanentRedire…</td>
+          <td class="file">requirements.txt</td>
+        </tr><tr>
+          <td><span class="badge badge-osv">OSV</span></td>
+          <td><span class="sev-chip sev-low">LOW</span></td>
+          <td class="mono" style="color:var(--blue)">CVE-2011-4139</td>
+          <td><strong style="font-size:11px">django</strong></td>
+          <td class="ver" style="color:var(--red)">1.2</td>
+          <td class="ver" style="color:var(--green)">1.2.7</td>
+          <td class="msg">Django Vulnerable to Cache Poisoning</td>
+          <td class="file">requirements.txt</td>
+        </tr><tr>
+          <td><span class="badge badge-osv">OSV</span></td>
+          <td><span class="sev-chip sev-low">LOW</span></td>
+          <td class="mono" style="color:var(--blue)">CVE-2024-45231</td>
+          <td><strong style="font-size:11px">django</strong></td>
+          <td class="ver" style="color:var(--red)">1.2</td>
+          <td class="ver" style="color:var(--green)">5.1.1</td>
+          <td class="msg">Django allows enumeration of user e-mail addresses</td>
+          <td class="file">requirements.txt</td>
+        </tr><tr>
+          <td><span class="badge badge-osv">OSV</span></td>
+          <td><span class="sev-chip sev-low">LOW</span></td>
+          <td class="mono" style="color:var(--blue)">CVE-2014-0472</td>
+          <td><strong style="font-size:11px">django</strong></td>
+          <td class="ver" style="color:var(--red)">1.2</td>
+          <td class="ver" style="color:var(--green)">1.4.11</td>
+          <td class="msg">Code Injection in Django</td>
+          <td class="file">requirements.txt</td>
+        </tr><tr>
+          <td><span class="badge badge-osv">OSV</span></td>
+          <td><span class="sev-chip sev-low">LOW</span></td>
+          <td class="mono" style="color:var(--blue)">CVE-2014-0483</td>
+          <td><strong style="font-size:11px">django</strong></td>
+          <td class="ver" style="color:var(--red)">1.2</td>
+          <td class="ver" style="color:var(--green)">1.4.14</td>
+          <td class="msg">Django data leakage via querystring manipulation in admin</td>
+          <td class="file">requirements.txt</td>
+        </tr><tr>
+          <td><span class="badge badge-osv">OSV</span></td>
+          <td><span class="sev-chip sev-low">LOW</span></td>
+          <td class="mono" style="color:var(--blue)">CVE-2019-19844</td>
+          <td><strong style="font-size:11px">django</strong></td>
+          <td class="ver" style="color:var(--red)">1.2</td>
+          <td class="ver" style="color:var(--green)">1.11.27</td>
+          <td class="msg">Django Potential account hijack via password reset form</td>
+          <td class="file">requirements.txt</td>
+        </tr><tr>
+          <td><span class="badge badge-osv">OSV</span></td>
+          <td><span class="sev-chip sev-low">LOW</span></td>
+          <td class="mono" style="color:var(--blue)">CVE-2014-0474</td>
+          <td><strong style="font-size:11px">django</strong></td>
+          <td class="ver" style="color:var(--red)">1.2</td>
+          <td class="ver" style="color:var(--green)">1.4.11</td>
+          <td class="msg">Django Vulnerable to MySQL Injection</td>
+          <td class="file">requirements.txt</td>
+        </tr><tr>
+          <td><span class="badge badge-osv">OSV</span></td>
+          <td><span class="sev-chip sev-low">LOW</span></td>
+          <td class="mono" style="color:var(--blue)">CVE-2011-4138</td>
+          <td><strong style="font-size:11px">django</strong></td>
+          <td class="ver" style="color:var(--red)">1.2</td>
+          <td class="ver" style="color:var(--green)">1.2.7</td>
+          <td class="msg">Django Might Allow CSRF Requests via URL Verification</td>
+          <td class="file">requirements.txt</td>
+        </tr><tr>
+          <td><span class="badge badge-osv">OSV</span></td>
+          <td><span class="sev-chip sev-low">LOW</span></td>
+          <td class="mono" style="color:var(--blue)">CVE-2011-4136</td>
+          <td><strong style="font-size:11px">django</strong></td>
+          <td class="ver" style="color:var(--red)">1.2</td>
+          <td class="ver" style="color:var(--green)">1.2.7</td>
+          <td class="msg">Session manipulation in Django</td>
+          <td class="file">requirements.txt</td>
+        </tr><tr>
+          <td><span class="badge badge-osv">OSV</span></td>
+          <td><span class="sev-chip sev-unknown">UNKNOWN</span></td>
+          <td class="mono" style="color:var(--blue)">CVE-2018-1000656</td>
+          <td><strong style="font-size:11px">flask</strong></td>
+          <td class="ver" style="color:var(--red)">0.5</td>
+          <td class="ver" style="color:var(--green)">0.12.3</td>
+          <td class="msg">The Pallets Project flask version Before 0.12.3 contains a CWE-20: Improper Input Validation vulnera…</td>
+          <td class="file">requirements.txt</td>
+        </tr><tr>
+          <td><span class="badge badge-osv">OSV</span></td>
+          <td><span class="sev-chip sev-unknown">UNKNOWN</span></td>
+          <td class="mono" style="color:var(--blue)">CVE-2019-1010083</td>
+          <td><strong style="font-size:11px">flask</strong></td>
+          <td class="ver" style="color:var(--red)">0.5</td>
+          <td class="ver" style="color:var(--green)">1.0</td>
+          <td class="msg">The Pallets Project Flask before 1.0 is affected by: unexpected memory usage. The impact is: denial …</td>
+          <td class="file">requirements.txt</td>
+        </tr><tr>
+          <td><span class="badge badge-osv">OSV</span></td>
+          <td><span class="sev-chip sev-unknown">UNKNOWN</span></td>
+          <td class="mono" style="color:var(--blue)">CVE-2023-30861</td>
+          <td><strong style="font-size:11px">flask</strong></td>
+          <td class="ver" style="color:var(--red)">0.5</td>
+          <td class="ver" style="color:var(--green)">70f906c51ce49c485f1d355703e9cc3386b1cc2b</td>
+          <td class="msg">Flask is a lightweight WSGI web application framework. When all of the following conditions are met,…</td>
+          <td class="file">requirements.txt</td>
+        </tr><tr>
+          <td><span class="badge badge-osv">OSV</span></td>
+          <td><span class="sev-chip sev-unknown">UNKNOWN</span></td>
+          <td class="mono" style="color:var(--blue)">CVE-2010-3082</td>
+          <td><strong style="font-size:11px">django</strong></td>
+          <td class="ver" style="color:var(--red)">1.2</td>
+          <td class="ver" style="color:var(--green)">1.2.2</td>
+          <td class="msg">Cross-site scripting (XSS) vulnerability in Django 1.2.x before 1.2.2 allows remote attackers to inj…</td>
+          <td class="file">requirements.txt</td>
+        </tr><tr>
+          <td><span class="badge badge-osv">OSV</span></td>
+          <td><span class="sev-chip sev-unknown">UNKNOWN</span></td>
+          <td class="mono" style="color:var(--blue)">CVE-2011-4136</td>
+          <td><strong style="font-size:11px">django</strong></td>
+          <td class="ver" style="color:var(--red)">1.2</td>
+          <td class="ver" style="color:var(--green)">1.2.7</td>
+          <td class="msg">django.contrib.sessions in Django before 1.2.7 and 1.3.x before 1.3.1, when session data is stored i…</td>
+          <td class="file">requirements.txt</td>
+        </tr><tr>
+          <td><span class="badge badge-osv">OSV</span></td>
+          <td><span class="sev-chip sev-unknown">UNKNOWN</span></td>
+          <td class="mono" style="color:var(--blue)">CVE-2011-0696</td>
+          <td><strong style="font-size:11px">django</strong></td>
+          <td class="ver" style="color:var(--red)">1.2</td>
+          <td class="ver" style="color:var(--green)">1.1.4</td>
+          <td class="msg">Django 1.1.x before 1.1.4 and 1.2.x before 1.2.5 does not properly validate HTTP requests that conta…</td>
+          <td class="file">requirements.txt</td>
+        </tr><tr>
+          <td><span class="badge badge-osv">OSV</span></td>
+          <td><span class="sev-chip sev-unknown">UNKNOWN</span></td>
+          <td class="mono" style="color:var(--blue)">CVE-2011-0697</td>
+          <td><strong style="font-size:11px">django</strong></td>
+          <td class="ver" style="color:var(--red)">1.2</td>
+          <td class="ver" style="color:var(--green)">1.1.4</td>
+          <td class="msg">Cross-site scripting (XSS) vulnerability in Django 1.1.x before 1.1.4 and 1.2.x before 1.2.5 might a…</td>
+          <td class="file">requirements.txt</td>
+        </tr><tr>
+          <td><span class="badge badge-osv">OSV</span></td>
+          <td><span class="sev-chip sev-unknown">UNKNOWN</span></td>
+          <td class="mono" style="color:var(--blue)">CVE-2011-0698</td>
+          <td><strong style="font-size:11px">django</strong></td>
+          <td class="ver" style="color:var(--red)">1.2</td>
+          <td class="ver" style="color:var(--green)">1.1.4</td>
+          <td class="msg">Directory traversal vulnerability in Django 1.1.x before 1.1.4 and 1.2.x before 1.2.5 on Windows mig…</td>
+          <td class="file">requirements.txt</td>
+        </tr><tr>
+          <td><span class="badge badge-osv">OSV</span></td>
+          <td><span class="sev-chip sev-unknown">UNKNOWN</span></td>
+          <td class="mono" style="color:var(--blue)">CVE-2011-4137</td>
+          <td><strong style="font-size:11px">django</strong></td>
+          <td class="ver" style="color:var(--red)">1.2</td>
+          <td class="ver" style="color:var(--green)">1.2.7</td>
+          <td class="msg">The verify_exists functionality in the URLField implementation in Django before 1.2.7 and 1.3.x befo…</td>
+          <td class="file">requirements.txt</td>
+        </tr><tr>
+          <td><span class="badge badge-osv">OSV</span></td>
+          <td><span class="sev-chip sev-unknown">UNKNOWN</span></td>
+          <td class="mono" style="color:var(--blue)">CVE-2011-4138</td>
+          <td><strong style="font-size:11px">django</strong></td>
+          <td class="ver" style="color:var(--red)">1.2</td>
+          <td class="ver" style="color:var(--green)">1.2.7</td>
+          <td class="msg">The verify_exists functionality in the URLField implementation in Django before 1.2.7 and 1.3.x befo…</td>
+          <td class="file">requirements.txt</td>
+        </tr><tr>
+          <td><span class="badge badge-osv">OSV</span></td>
+          <td><span class="sev-chip sev-unknown">UNKNOWN</span></td>
+          <td class="mono" style="color:var(--blue)">CVE-2011-4139</td>
+          <td><strong style="font-size:11px">django</strong></td>
+          <td class="ver" style="color:var(--red)">1.2</td>
+          <td class="ver" style="color:var(--green)">1.2.7</td>
+          <td class="msg">Django before 1.2.7 and 1.3.x before 1.3.1 uses a request's HTTP Host header to construct a full URL…</td>
+          <td class="file">requirements.txt</td>
+        </tr><tr>
+          <td><span class="badge badge-osv">OSV</span></td>
+          <td><span class="sev-chip sev-unknown">UNKNOWN</span></td>
+          <td class="mono" style="color:var(--blue)">CVE-2011-4140</td>
+          <td><strong style="font-size:11px">django</strong></td>
+          <td class="ver" style="color:var(--red)">1.2</td>
+          <td class="ver" style="color:var(--green)">1.2.7</td>
+          <td class="msg">The CSRF protection mechanism in Django through 1.2.7 and 1.3.x through 1.3.1 does not properly hand…</td>
+          <td class="file">requirements.txt</td>
+        </tr><tr>
+          <td><span class="badge badge-osv">OSV</span></td>
+          <td><span class="sev-chip sev-unknown">UNKNOWN</span></td>
+          <td class="mono" style="color:var(--blue)">CVE-2010-4534</td>
+          <td><strong style="font-size:11px">django</strong></td>
+          <td class="ver" style="color:var(--red)">1.2</td>
+          <td class="ver" style="color:var(--green)">1.1.3</td>
+          <td class="msg">The administrative interface in django.contrib.admin in Django before 1.1.3, 1.2.x before 1.2.4, and…</td>
+          <td class="file">requirements.txt</td>
+        </tr><tr>
+          <td><span class="badge badge-osv">OSV</span></td>
+          <td><span class="sev-chip sev-unknown">UNKNOWN</span></td>
+          <td class="mono" style="color:var(--blue)">CVE-2010-4535</td>
+          <td><strong style="font-size:11px">django</strong></td>
+          <td class="ver" style="color:var(--red)">1.2</td>
+          <td class="ver" style="color:var(--green)">1.1.3</td>
+          <td class="msg">The password reset functionality in django.contrib.auth in Django before 1.1.3, 1.2.x before 1.2.4, …</td>
+          <td class="file">requirements.txt</td>
+        </tr><tr>
+          <td><span class="badge badge-osv">OSV</span></td>
+          <td><span class="sev-chip sev-unknown">UNKNOWN</span></td>
+          <td class="mono" style="color:var(--blue)">CVE-2012-3442</td>
+          <td><strong style="font-size:11px">django</strong></td>
+          <td class="ver" style="color:var(--red)">1.2</td>
+          <td class="ver" style="color:var(--green)">1.3.2</td>
+          <td class="msg">The (1) django.http.HttpResponseRedirect and (2) django.http.HttpResponsePermanentRedirect classes i…</td>
+          <td class="file">requirements.txt</td>
+        </tr><tr>
+          <td><span class="badge badge-osv">OSV</span></td>
+          <td><span class="sev-chip sev-unknown">UNKNOWN</span></td>
+          <td class="mono" style="color:var(--blue)">CVE-2012-3443</td>
+          <td><strong style="font-size:11px">django</strong></td>
+          <td class="ver" style="color:var(--red)">1.2</td>
+          <td class="ver" style="color:var(--green)">1.3.2</td>
+          <td class="msg">The django.forms.ImageField class in the form system in Django before 1.3.2 and 1.4.x before 1.4.1 c…</td>
+          <td class="file">requirements.txt</td>
+        </tr><tr>
+          <td><span class="badge badge-osv">OSV</span></td>
+          <td><span class="sev-chip sev-unknown">UNKNOWN</span></td>
+          <td class="mono" style="color:var(--blue)">CVE-2012-3444</td>
+          <td><strong style="font-size:11px">django</strong></td>
+          <td class="ver" style="color:var(--red)">1.2</td>
+          <td class="ver" style="color:var(--green)">1.3.2</td>
+          <td class="msg">The get_image_dimensions function in the image-handling functionality in Django before 1.3.2 and 1.4…</td>
+          <td class="file">requirements.txt</td>
+        </tr><tr>
+          <td><span class="badge badge-osv">OSV</span></td>
+          <td><span class="sev-chip sev-unknown">UNKNOWN</span></td>
+          <td class="mono" style="color:var(--blue)">CVE-2014-0472</td>
+          <td><strong style="font-size:11px">django</strong></td>
+          <td class="ver" style="color:var(--red)">1.2</td>
+          <td class="ver" style="color:var(--green)">1.4.11</td>
+          <td class="msg">The django.core.urlresolvers.reverse function in Django before 1.4.11, 1.5.x before 1.5.6, 1.6.x bef…</td>
+          <td class="file">requirements.txt</td>
+        </tr><tr>
+          <td><span class="badge badge-osv">OSV</span></td>
+          <td><span class="sev-chip sev-unknown">UNKNOWN</span></td>
+          <td class="mono" style="color:var(--blue)">CVE-2014-0473</td>
+          <td><strong style="font-size:11px">django</strong></td>
+          <td class="ver" style="color:var(--red)">1.2</td>
+          <td class="ver" style="color:var(--green)">1.4.11</td>
+          <td class="msg">The caching framework in Django before 1.4.11, 1.5.x before 1.5.6, 1.6.x before 1.6.3, and 1.7.x bef…</td>
+          <td class="file">requirements.txt</td>
+        </tr><tr>
+          <td><span class="badge badge-osv">OSV</span></td>
+          <td><span class="sev-chip sev-unknown">UNKNOWN</span></td>
+          <td class="mono" style="color:var(--blue)">CVE-2014-0474</td>
+          <td><strong style="font-size:11px">django</strong></td>
+          <td class="ver" style="color:var(--red)">1.2</td>
+          <td class="ver" style="color:var(--green)">1.4.11</td>
+          <td class="msg">The (1) FilePathField, (2) GenericIPAddressField, and (3) IPAddressField model field classes in Djan…</td>
+          <td class="file">requirements.txt</td>
+        </tr><tr>
+          <td><span class="badge badge-osv">OSV</span></td>
+          <td><span class="sev-chip sev-unknown">UNKNOWN</span></td>
+          <td class="mono" style="color:var(--blue)">CVE-2014-0480</td>
+          <td><strong style="font-size:11px">django</strong></td>
+          <td class="ver" style="color:var(--red)">1.2</td>
+          <td class="ver" style="color:var(--green)">1.4.14</td>
+          <td class="msg">The core.urlresolvers.reverse function in Django before 1.4.14, 1.5.x before 1.5.9, 1.6.x before 1.6…</td>
+          <td class="file">requirements.txt</td>
+        </tr><tr>
+          <td><span class="badge badge-osv">OSV</span></td>
+          <td><span class="sev-chip sev-unknown">UNKNOWN</span></td>
+          <td class="mono" style="color:var(--blue)">CVE-2014-0481</td>
+          <td><strong style="font-size:11px">django</strong></td>
+          <td class="ver" style="color:var(--red)">1.2</td>
+          <td class="ver" style="color:var(--green)">1.4.14</td>
+          <td class="msg">The default configuration for the file upload handling system in Django before 1.4.14, 1.5.x before …</td>
+          <td class="file">requirements.txt</td>
+        </tr><tr>
+          <td><span class="badge badge-osv">OSV</span></td>
+          <td><span class="sev-chip sev-unknown">UNKNOWN</span></td>
+          <td class="mono" style="color:var(--blue)">CVE-2014-0482</td>
+          <td><strong style="font-size:11px">django</strong></td>
+          <td class="ver" style="color:var(--red)">1.2</td>
+          <td class="ver" style="color:var(--green)">1.4.14</td>
+          <td class="msg">The contrib.auth.middleware.RemoteUserMiddleware middleware in Django before 1.4.14, 1.5.x before 1.…</td>
+          <td class="file">requirements.txt</td>
+        </tr><tr>
+          <td><span class="badge badge-osv">OSV</span></td>
+          <td><span class="sev-chip sev-unknown">UNKNOWN</span></td>
+          <td class="mono" style="color:var(--blue)">CVE-2014-0483</td>
+          <td><strong style="font-size:11px">django</strong></td>
+          <td class="ver" style="color:var(--red)">1.2</td>
+          <td class="ver" style="color:var(--green)">2b31342cdf14fc20e07c43d258f1e7334ad664a6</td>
+          <td class="msg">The administrative interface (contrib.admin) in Django before 1.4.14, 1.5.x before 1.5.9, 1.6.x befo…</td>
+          <td class="file">requirements.txt</td>
+        </tr><tr>
+          <td><span class="badge badge-osv">OSV</span></td>
+          <td><span class="sev-chip sev-unknown">UNKNOWN</span></td>
+          <td class="mono" style="color:var(--blue)">CVE-2015-5144</td>
+          <td><strong style="font-size:11px">django</strong></td>
+          <td class="ver" style="color:var(--red)">1.2</td>
+          <td class="ver" style="color:var(--green)">1.4.21</td>
+          <td class="msg">Django before 1.4.21, 1.5.x through 1.6.x, 1.7.x before 1.7.9, and 1.8.x before 1.8.3 uses an incorr…</td>
+          <td class="file">requirements.txt</td>
+        </tr><tr>
+          <td><span class="badge badge-osv">OSV</span></td>
+          <td><span class="sev-chip sev-unknown">UNKNOWN</span></td>
+          <td class="mono" style="color:var(--blue)">CVE-2015-8213</td>
+          <td><strong style="font-size:11px">django</strong></td>
+          <td class="ver" style="color:var(--red)">1.2</td>
+          <td class="ver" style="color:var(--green)">316bc3fc9437c5960c24baceb93c73f1939711e4</td>
+          <td class="msg">The get_format function in utils/formats.py in Django before 1.7.x before 1.7.11, 1.8.x before 1.8.7…</td>
+          <td class="file">requirements.txt</td>
+        </tr><tr>
+          <td><span class="badge badge-osv">OSV</span></td>
+          <td><span class="sev-chip sev-unknown">UNKNOWN</span></td>
+          <td class="mono" style="color:var(--blue)">CVE-2015-5143</td>
+          <td><strong style="font-size:11px">django</strong></td>
+          <td class="ver" style="color:var(--red)">1.2</td>
+          <td class="ver" style="color:var(--green)">1.4.21</td>
+          <td class="msg">The session backends in Django before 1.4.21, 1.5.x through 1.6.x, 1.7.x before 1.7.9, and 1.8.x bef…</td>
+          <td class="file">requirements.txt</td>
+        </tr><tr>
+          <td><span class="badge badge-osv">OSV</span></td>
+          <td><span class="sev-chip sev-unknown">UNKNOWN</span></td>
+          <td class="mono" style="color:var(--blue)">CVE-2015-0219</td>
+          <td><strong style="font-size:11px">django</strong></td>
+          <td class="ver" style="color:var(--red)">1.2</td>
+          <td class="ver" style="color:var(--green)">1.4.18</td>
+          <td class="msg">Django before 1.4.18, 1.6.x before 1.6.10, and 1.7.x before 1.7.3 allows remote attackers to spoof W…</td>
+          <td class="file">requirements.txt</td>
+        </tr><tr>
+          <td><span class="badge badge-osv">OSV</span></td>
+          <td><span class="sev-chip sev-unknown">UNKNOWN</span></td>
+          <td class="mono" style="color:var(--blue)">CVE-2015-0220</td>
+          <td><strong style="font-size:11px">django</strong></td>
+          <td class="ver" style="color:var(--red)">1.2</td>
+          <td class="ver" style="color:var(--green)">1.4.18</td>
+          <td class="msg">The django.util.http.is_safe_url function in Django before 1.4.18, 1.6.x before 1.6.10, and 1.7.x be…</td>
+          <td class="file">requirements.txt</td>
+        </tr><tr>
+          <td><span class="badge badge-osv">OSV</span></td>
+          <td><span class="sev-chip sev-unknown">UNKNOWN</span></td>
+          <td class="mono" style="color:var(--blue)">CVE-2015-0221</td>
+          <td><strong style="font-size:11px">django</strong></td>
+          <td class="ver" style="color:var(--red)">1.2</td>
+          <td class="ver" style="color:var(--green)">1.4.18</td>
+          <td class="msg">The django.views.static.serve view in Django before 1.4.18, 1.6.x before 1.6.10, and 1.7.x before 1.…</td>
+          <td class="file">requirements.txt</td>
+        </tr><tr>
+          <td><span class="badge badge-osv">OSV</span></td>
+          <td><span class="sev-chip sev-unknown">UNKNOWN</span></td>
+          <td class="mono" style="color:var(--blue)">CVE-2015-0222</td>
+          <td><strong style="font-size:11px">django</strong></td>
+          <td class="ver" style="color:var(--red)">1.2</td>
+          <td class="ver" style="color:var(--green)">1.4.18</td>
+          <td class="msg">ModelMultipleChoiceField in Django 1.6.x before 1.6.10 and 1.7.x before 1.7.3, when show_hidden_init…</td>
+          <td class="file">requirements.txt</td>
+        </tr><tr>
+          <td><span class="badge badge-osv">OSV</span></td>
+          <td><span class="sev-chip sev-unknown">UNKNOWN</span></td>
+          <td class="mono" style="color:var(--blue)">CVE-2015-2241</td>
+          <td><strong style="font-size:11px">django</strong></td>
+          <td class="ver" style="color:var(--red)">1.2</td>
+          <td class="ver" style="color:var(--green)">1.7.6</td>
+          <td class="msg">Cross-site scripting (XSS) vulnerability in the contents function in admin/helpers.py in Django befo…</td>
+          <td class="file">requirements.txt</td>
+        </tr><tr>
+          <td><span class="badge badge-osv">OSV</span></td>
+          <td><span class="sev-chip sev-unknown">UNKNOWN</span></td>
+          <td class="mono" style="color:var(--blue)">CVE-2015-2317</td>
+          <td><strong style="font-size:11px">django</strong></td>
+          <td class="ver" style="color:var(--red)">1.2</td>
+          <td class="ver" style="color:var(--green)">1.4.20</td>
+          <td class="msg">The utils.http.is_safe_url function in Django before 1.4.20, 1.5.x, 1.6.x before 1.6.11, 1.7.x befor…</td>
+          <td class="file">requirements.txt</td>
+        </tr><tr>
+          <td><span class="badge badge-osv">OSV</span></td>
+          <td><span class="sev-chip sev-unknown">UNKNOWN</span></td>
+          <td class="mono" style="color:var(--blue)">CVE-2016-2512</td>
+          <td><strong style="font-size:11px">django</strong></td>
+          <td class="ver" style="color:var(--red)">1.2</td>
+          <td class="ver" style="color:var(--green)">c5544d289233f501917e25970c03ed444abbd4f0</td>
+          <td class="msg">The utils.http.is_safe_url function in Django before 1.8.10 and 1.9.x before 1.9.3 allows remote att…</td>
+          <td class="file">requirements.txt</td>
+        </tr><tr>
+          <td><span class="badge badge-osv">OSV</span></td>
+          <td><span class="sev-chip sev-unknown">UNKNOWN</span></td>
+          <td class="mono" style="color:var(--blue)">CVE-2016-2513</td>
+          <td><strong style="font-size:11px">django</strong></td>
+          <td class="ver" style="color:var(--red)">1.2</td>
+          <td class="ver" style="color:var(--green)">67b46ba7016da2d259c1ecc7d666d11f5e1cfaab</td>
+          <td class="msg">The password hasher in contrib/auth/hashers.py in Django before 1.8.10 and 1.9.x before 1.9.3 allows…</td>
+          <td class="file">requirements.txt</td>
+        </tr><tr>
+          <td><span class="badge badge-osv">OSV</span></td>
+          <td><span class="sev-chip sev-unknown">UNKNOWN</span></td>
+          <td class="mono" style="color:var(--blue)">CVE-2016-9014</td>
+          <td><strong style="font-size:11px">django</strong></td>
+          <td class="ver" style="color:var(--red)">1.2</td>
+          <td class="ver" style="color:var(--green)">1.8.16</td>
+          <td class="msg">Django before 1.8.x before 1.8.16, 1.9.x before 1.9.11, and 1.10.x before 1.10.3, when settings.DEBU…</td>
+          <td class="file">requirements.txt</td>
+        </tr><tr>
+          <td><span class="badge badge-osv">OSV</span></td>
+          <td><span class="sev-chip sev-unknown">UNKNOWN</span></td>
+          <td class="mono" style="color:var(--blue)">CVE-2016-6186</td>
+          <td><strong style="font-size:11px">django</strong></td>
+          <td class="ver" style="color:var(--red)">1.2</td>
+          <td class="ver" style="color:var(--green)">d03bf6fe4e9bf5b07de62c1a271c4b41a7d3d158</td>
+          <td class="msg">Cross-site scripting (XSS) vulnerability in the dismissChangeRelatedObjectPopup function in contrib/…</td>
+          <td class="file">requirements.txt</td>
+        </tr><tr>
+          <td><span class="badge badge-osv">OSV</span></td>
+          <td><span class="sev-chip sev-unknown">UNKNOWN</span></td>
+          <td class="mono" style="color:var(--blue)">CVE-2016-7401</td>
+          <td><strong style="font-size:11px">django</strong></td>
+          <td class="ver" style="color:var(--red)">1.2</td>
+          <td class="ver" style="color:var(--green)">1.8.15</td>
+          <td class="msg">The cookie parsing code in Django before 1.8.15 and 1.9.x before 1.9.10, when used on a site with Go…</td>
+          <td class="file">requirements.txt</td>
+        </tr><tr>
+          <td><span class="badge badge-osv">OSV</span></td>
+          <td><span class="sev-chip sev-unknown">UNKNOWN</span></td>
+          <td class="mono" style="color:var(--blue)">CVE-2019-19844</td>
+          <td><strong style="font-size:11px">django</strong></td>
+          <td class="ver" style="color:var(--red)">1.2</td>
+          <td class="ver" style="color:var(--green)">1.11.27</td>
+          <td class="msg">Django before 1.11.27, 2.x before 2.2.9, and 3.x before 3.0.1 allows account takeover. A suitably cr…</td>
+          <td class="file">requirements.txt</td>
+        </tr><tr>
+          <td><span class="badge badge-osv">OSV</span></td>
+          <td><span class="sev-chip sev-unknown">UNKNOWN</span></td>
+          <td class="mono" style="color:var(--blue)">CVE-2021-33203</td>
+          <td><strong style="font-size:11px">django</strong></td>
+          <td class="ver" style="color:var(--red)">1.2</td>
+          <td class="ver" style="color:var(--green)">2.2.24</td>
+          <td class="msg">Django before 2.2.24, 3.x before 3.1.12, and 3.2.x before 3.2.4 has a potential directory traversal …</td>
+          <td class="file">requirements.txt</td>
+        </tr>
+      </table>
+    </div>
+  </div>
+</div>
+</section>
+
+<div class="section-divider"></div>
+
+<!-- SCORE FOOTER -->
+<section class="page-section white">
+<div class="container">
+  <div class="score-index-wrap">
+    <div class="score-index-label">Security Risk Score</div>
+    <div class="score-index-num">53<span class="score-index-denom">/100</span></div>
+  </div>
+</div>
+</section>
+
+<footer class="report-footer">
+  Confidential Security Report &nbsp;·&nbsp; Internal Use Only &nbsp;·&nbsp;
+  BugAudit &nbsp;·&nbsp; Snyk CLI + OSV.dev API &nbsp;·&nbsp; 23 Apr 2026 22:30
+</footer>
+
+<script>
+function drawRing(id, score, color) {
+  const c = document.getElementById(id);
+  if (!c) return;
+  const ctx = c.getContext('2d'), cx = 45, cy = 45, r = 36, lw = 6;
+  ctx.clearRect(0, 0, 90, 90);
+  ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2);
+  ctx.strokeStyle = '#e2e5ea'; ctx.lineWidth = lw; ctx.stroke();
+  if (score > 0) {
+    ctx.beginPath(); ctx.arc(cx, cy, r, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * (score / 100));
+    ctx.strokeStyle = color; ctx.lineWidth = lw; ctx.lineCap = 'round'; ctx.stroke();
+  }
+}
+drawRing('scoreRing', 53, '#c4620a');
+
+const sections = ['cover','summary','snyk','osv','comparison','findings'];
+const dots = document.querySelectorAll('.nav-dot');
+window.addEventListener('scroll', () => {
+  let cur = 0;
+  sections.forEach((id, i) => {
+    const el = document.getElementById(id);
+    if (el && window.scrollY >= el.offsetTop - 200) cur = i;
+  });
+  dots.forEach((d, i) => d.classList.toggle('active', i === cur));
+});
+function goTo(id) { const el = document.getElementById(id); if(el) el.scrollIntoView({ behavior: 'smooth' }); }
+
+const obs = new IntersectionObserver(entries => {
+  entries.forEach(e => { if (e.isIntersecting) e.target.classList.add('visible'); });
+}, { threshold: 0.06 });
+document.querySelectorAll('.fade-in').forEach(el => obs.observe(el));
+</script>
+</body>
+</html>

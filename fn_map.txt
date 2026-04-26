@@ -1,0 +1,38 @@
+﻿Total lines before: 3928
+  20: function BugAuditLogo({ size = 34 }) {
+  81: function getAuthHeaders() {
+  119: function getScanErrorMessage(error) {
+  185: function useFetch(path, deps = []) {
+  305: function PaymentSuccessToast({ payment, onClose }) {
+  367: function CreditsWidget({ credits, loading, activePlan }) {
+  406: function CreditAllocationModal({ totalCredits, onClose, onSave, savedAllocation }) {
+  997: function CreditManagementPanel({ totalCredits, creditsLoading, onUpgrade }) {
+  1194: function BillingPage({ credits, creditsData, creditsLoading, onRefreshCredits, onUpgrade }
+  1383: function PaymentStatusPill({ status }) {
+  1399: function Sparkline({ data, color, height = 40, width = 100 }) {
+  1420: function MiniBar({ values, color }) {
+  1433: function Donut({ segments, size = 84 }) {
+  1455: function CalendarWidget() {
+  1494: function StatusPill({ status }) {
+  1511: function ProfileBadge({ profile }) {
+  1517: function Spinner({ size = 16, color = "#2563eb" }) {
+  1524: function StatCard({ label, value, sub, trendPct, trendUp, sparkData, barData, color = "#25
+  1561: function Card({ children, style = {} }) {
+  1569: function CardHeader({ title, sub, right }) {
+  1581: function DataTable({ cols, rows, loading, emptyTitle = "No data yet" }) {
+  1618: function ActionBtn({ children, onClick, variant = "ghost", icon: Icon, size: btnSize = "sm
+  1638: function RunDetailModal({ runId, onClose }) {
+  1738: function ScanToast({ message, type = "success", onClose }) {
+  1760: function NewScanModal({ onClose, onSuccess }) {
+  1893: function ScanDetailModal({ runId, onClose }) {
+  2303: function ScanHistoryPage({ onNewScan, onRefreshCredits }) {
+  2416: function FieldInput({ label, hint, children }) {
+  2428: function NewPerfModal({ onClose, onSuccess }) {
+  2518: function PerfHistoryPage() {
+  2571: function getGreeting(name) {
+  2579: function OverviewPage({ setPage, health, healthLoading, setShowPricing, user }) {
+  2792: function LatestReportBanner({ scans, setPage }) {
+  3012: function ReportScoreRing({ score, size = 72 }) {
+  3028: function ReportScanRow({ scan, onOpenReport }) {
+  3237: function ReportsPage() {
+  3564: function NavItem({ icon: Icon, label, active, onClick, soon, badge, iconColor = "#6b7280",

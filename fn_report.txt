@@ -1,0 +1,42 @@
+Total lines: 3928
+
+=== DUPLICATES ===
+
+=== ALL FUNCTIONS (sorted by line) ===
+     20: BugAuditLogo
+     81: getAuthHeaders
+    119: getScanErrorMessage
+    185: useFetch
+    305: PaymentSuccessToast
+    367: CreditsWidget
+    406: CreditAllocationModal
+    997: CreditManagementPanel
+   1194: BillingPage
+   1383: PaymentStatusPill
+   1399: Sparkline
+   1420: MiniBar
+   1433: Donut
+   1455: CalendarWidget
+   1494: StatusPill
+   1511: ProfileBadge
+   1517: Spinner
+   1524: StatCard
+   1561: Card
+   1569: CardHeader
+   1581: DataTable
+   1618: ActionBtn
+   1638: RunDetailModal
+   1738: ScanToast
+   1760: NewScanModal
+   1893: ScanDetailModal
+   2303: ScanHistoryPage
+   2416: FieldInput
+   2428: NewPerfModal
+   2518: PerfHistoryPage
+   2571: getGreeting
+   2579: OverviewPage
+   2792: LatestReportBanner
+   3012: ReportScoreRing
+   3028: ReportScanRow
+   3237: ReportsPage
+   3564: NavItem
