@@ -18,6 +18,16 @@ import PricingModal from "./PricingModal";
 import TeamDashboard from "./TeamDashboard";
 import NotificationsPage from "./NotificationsPage";
 import DropdownComponent from "./components/ui/dropdown-01";
+import {
+  PLAN_DISPLAY_NAMES,
+  TOOL_DISPLAY_NAMES,
+  getPlanDisplayName,
+  getRequiredPlanName,
+  getToolAccessContext,
+  getToolAccessMessage,
+  getUpgradeMessage,
+  hasToolAccess,
+} from "./planAccess";
 
 //  BugAudit Logo 
 function BugAuditLogo({ size = 34 }) {
@@ -102,7 +112,7 @@ async function parseApiResponse(response) {
     let message =
       typeof data === "string"
         ? data
-        : data?.detail ?? data?.error ?? response.statusText ?? "Request failed";
+        : data?.detail?.message ?? data?.detail ?? data?.error ?? response.statusText ?? "Request failed";
 
     if (response.status === 403 && /not enough (code scan )?credits/i.test(message)) {
       message = "Insufficient credits";
@@ -121,11 +131,22 @@ async function parseApiResponse(response) {
 
 function getScanErrorMessage(error) {
   if (!error) return "Something went wrong";
-  const message = error.message ?? "";
+  let message = error.message ?? "";
+  if (typeof message === "string" && message.trim().startsWith("{")) {
+    try {
+      const parsed = JSON.parse(message);
+      message = parsed?.detail ?? parsed?.error ?? message;
+    } catch {
+      // Keep the original message when it is not valid JSON.
+    }
+  }
   if (error.status === 403 && /not enough .*credits/i.test(message)) return "Insufficient credits";
   if (error.status === 403) return "Insufficient credits";
   if (error.status === 503 && message) return message;
   if (/not enough .*credits/i.test(message)) return "Insufficient credits";
+  if (/report not found/i.test(message)) return "The report is still being attached to this run. Refresh in a moment and BugAudit will reopen it automatically.";
+  if (/invalid zip|empty zip|archive/i.test(message)) return message;
+  if (/size limit|exceeds/i.test(message)) return "The upload was received, but the archive needs another pass. Try again and BugAudit will continue processing it in the background.";
   if (/snyk|osv|jmeter|install|not available in path|cannot start|auth/i.test(message)) return message;
   if (/scan failed/i.test(message)) return "Scan could not be completed";
   if (error.status >= 500 && !message) return "Something went wrong";
@@ -205,6 +226,101 @@ const api = {
 
       xhr.send(formData);
     }),
+  uploadDevsecopsZip: (path, file, onProgress, extraFields = {}) =>
+    new Promise((resolve, reject) => {
+      const xhr = new XMLHttpRequest();
+      const formData = new FormData();
+      formData.append("file", file);
+      Object.entries(extraFields).forEach(([key, value]) => {
+        if (value != null) formData.append(key, value);
+      });
+
+      xhr.open("POST", `${BASE_URL}${path}`);
+
+      Object.entries(getAuthHeaders()).forEach(([key, value]) => {
+        xhr.setRequestHeader(key, value);
+      });
+
+      xhr.upload.onprogress = (event) => {
+        if (event.lengthComputable && typeof onProgress === "function") {
+          onProgress(Math.round((event.loaded / event.total) * 100));
+        }
+      };
+
+      xhr.onerror = () => reject(new Error("Network request failed"));
+      xhr.onload = async () => {
+        try {
+          const mockResponse = {
+            ok: xhr.status >= 200 && xhr.status < 300,
+            status: xhr.status,
+            statusText: xhr.statusText,
+            text: async () => xhr.responseText,
+          };
+          resolve(await parseApiResponse(mockResponse));
+        } catch (error) {
+          reject(error);
+        }
+      };
+
+      xhr.send(formData);
+    }),
+  uploadDevsecopsFolder: (path, files, onProgress, extraFields = {}) =>
+    new Promise((resolve, reject) => {
+      const xhr = new XMLHttpRequest();
+      const formData = new FormData();
+      const list = Array.from(files || []);
+      list.forEach((file) => {
+        formData.append("files", file);
+        formData.append("paths", file.webkitRelativePath || file.name);
+      });
+      Object.entries(extraFields).forEach(([key, value]) => {
+        if (value != null) formData.append(key, value);
+      });
+
+      xhr.open("POST", `${BASE_URL}${path}`);
+
+      Object.entries(getAuthHeaders()).forEach(([key, value]) => {
+        xhr.setRequestHeader(key, value);
+      });
+
+      xhr.upload.onprogress = (event) => {
+        if (event.lengthComputable && typeof onProgress === "function") {
+          onProgress(Math.round((event.loaded / event.total) * 100));
+        }
+      };
+
+      xhr.onerror = () => reject(new Error("Network request failed"));
+      xhr.onload = async () => {
+        try {
+          const mockResponse = {
+            ok: xhr.status >= 200 && xhr.status < 300,
+            status: xhr.status,
+            statusText: xhr.statusText,
+            text: async () => xhr.responseText,
+          };
+          resolve(await parseApiResponse(mockResponse));
+        } catch (error) {
+          reject(error);
+        }
+      };
+
+      xhr.send(formData);
+    }),
+  downloadFile: async (path, filename) => {
+    const response = await fetch(`${BASE_URL}${path}`, { headers: getAuthHeaders() });
+    if (!response.ok) {
+      throw new Error((await response.text()) || "Download failed");
+    }
+    const blob = await response.blob();
+    const url = URL.createObjectURL(blob);
+    const anchor = document.createElement("a");
+    anchor.href = url;
+    anchor.download = filename;
+    document.body.appendChild(anchor);
+    anchor.click();
+    anchor.remove();
+    URL.revokeObjectURL(url);
+  },
   downloadUrl: (path) => `${BASE_URL}${path}`,
 };
 
@@ -313,6 +429,37 @@ const SCAN_ENGINE_META = {
   },
 };
 
+const DEVSECOPS_TOOL_META = {
+  codepulse: {
+    id: "codepulse",
+    label: "Beta CodePulse",
+    shortLabel: "Project health analyzer",
+    description: "Project health scoring, file risk surfacing, complexity trends, and duplication analysis.",
+    icon: Radar,
+    color: "#0f766e",
+    bg: "#ecfeff",
+    border: "#a5f3fc",
+    gradient: "linear-gradient(135deg, #0f766e, #0891b2)",
+    creditBucket: "codepulse",
+    creditLabel: "CodePulse Credits",
+    logo: "/codepulse-logo.svg",
+  },
+  supplylens: {
+    id: "supplylens",
+    label: "Beta SupplyLens",
+    shortLabel: "CycloneDX SBOM",
+    description: "Manifest detection, dependency inventory, license breakdowns, PURLs, and CycloneDX exports.",
+    icon: Package,
+    color: "#c2410c",
+    bg: "#fff7ed",
+    border: "#fdba74",
+    gradient: "linear-gradient(135deg, #ea580c, #f97316)",
+    creditBucket: "supplylens",
+    creditLabel: "SupplyLens Credits",
+    logo: "/supplylens-logo.svg",
+  },
+};
+
 function getScanEngine(scan = {}) {
   const raw =
     scan?.engine ??
@@ -388,15 +535,96 @@ function getCreditAllocation(data, totalCredits = 0) {
   const allocation = {
     performance: Math.max(Number(raw?.performance ?? 0), 0),
     codescan: Math.max(Number(raw?.codescan ?? normalizedTotal), 0),
+    codepulse: Math.max(Number(raw?.codepulse ?? 0), 0),
+    supplylens: Math.max(Number(raw?.supplylens ?? 0), 0),
     security: Math.max(Number(raw?.security ?? 0), 0),
     helios: Math.max(Number(raw?.helios ?? 0), 0),
   };
 
-  const allocated = allocation.performance + allocation.codescan + allocation.security + allocation.helios;
+  const allocated = allocation.performance + allocation.codescan + allocation.codepulse + allocation.supplylens + allocation.security + allocation.helios;
   const drift = normalizedTotal - allocated;
   allocation.codescan = Math.max(allocation.codescan + drift, 0);
 
   return allocation;
+}
+
+function getToolWalletBalance(creditsData, bucket, fallbackTotal = 0) {
+  return getCreditAllocation(creditsData, fallbackTotal)[bucket] ?? 0;
+}
+
+function getTeamAllocationSummaries(creditsData) {
+  if (Array.isArray(creditsData?.team_allocation_summary)) {
+    return creditsData.team_allocation_summary;
+  }
+  if (Array.isArray(creditsData?.team_wallets)) {
+    return creditsData.team_wallets;
+  }
+  return [];
+}
+
+function getCodePulseHealthScore(run = {}) {
+  const score = Number(run?.summary?.overall_health_score ?? run?.result?.summary?.overall_health_score);
+  return Number.isFinite(score) ? Math.round(score) : null;
+}
+
+function getSupplyLensComponentCount(run = {}) {
+  const count = Number(run?.result?.total_components ?? run?.total_components);
+  return Number.isFinite(count) ? count : 0;
+}
+
+function getSupplyLensPinningRatio(run = {}) {
+  const ratio = Number(run?.result?.version_pinned_ratio ?? run?.stats?.version_pinned_ratio ?? 0);
+  return Number.isFinite(ratio) ? Math.round(ratio) : 0;
+}
+
+function getDevsecopsSourceType(run = {}) {
+  const raw = String(run?.source_type || (run?.repo_url ? "github" : "") || "").toLowerCase();
+  if (raw === "github") return "github";
+  if (raw === "zip" || raw === "upload" || raw === "archive") return "zip";
+  return "path";
+}
+
+function getDevsecopsSourceLabel(run = {}) {
+  if (getDevsecopsSourceType(run) === "github") {
+    return toRenderableText(run?.repo_url, run?.source_label || deriveRepoName(run?.repo_url));
+  }
+  return (
+    toRenderableText(run?.source_label, "") ||
+    toRenderableText(run?.original_file_name, "") ||
+    toRenderableText(run?.project_path, "") ||
+    toRenderableText(run?.display_name, "Project")
+  );
+}
+
+function getDevsecopsSourceKindLabel(run = {}) {
+  const type = getDevsecopsSourceType(run);
+  if (type === "github") return "GitHub";
+  if (type === "zip") return "ZIP Upload";
+  return "Local Folder";
+}
+
+function formatPercent(value, fallback = "-") {
+  const numeric = Number(value);
+  return Number.isFinite(numeric) ? `${Math.round(numeric)}%` : fallback;
+}
+
+function getDevsecopsRunSearchText(run = {}) {
+  return [
+    run?.run_id,
+    run?.display_name,
+    run?.project_path,
+    run?.repo_url,
+    run?.source_label,
+    run?.source_type,
+    run?.tool,
+    run?.status,
+    run?.credit_source,
+    run?.summary?.overall_risk_level,
+    ...(Array.isArray(run?.result?.ecosystems_detected) ? run.result.ecosystems_detected : []),
+  ]
+    .filter(Boolean)
+    .join(" ")
+    .toLowerCase();
 }
 
 function getPerformanceBucket(data, totalCredits = 0) {
@@ -651,6 +879,33 @@ function normalizeHeliosResult(run = {}) {
   };
 }
 
+function getHeliosStatusMeta(run = {}) {
+  const status = String(run?.status || "").toLowerCase();
+  if (status === "running") {
+    return { label: "Review in progress", color: "#a16207", bg: "#fef3c7", border: "#fde68a" };
+  }
+  if (status === "degraded") {
+    return { label: "Fallback report", color: "#b45309", bg: "#ffedd5", border: "#fdba74" };
+  }
+  if (status === "failed") {
+    return { label: "Review failed", color: "#b91c1c", bg: "#fef2f2", border: "#fecaca" };
+  }
+  return { label: "Report ready", color: "#0f766e", bg: "#ecfdf5", border: "#a7f3d0" };
+}
+
+function getHeliosActivitySteps(run = {}) {
+  const steps = Array.isArray(run?.activity?.steps) ? run.activity.steps : [];
+  return steps.length
+    ? steps
+    : [
+        "Preparing Helios context",
+        "Loading source report signals",
+        "Running primary Ollama analysis",
+        "Falling back locally if needed",
+        "Rendering Helios report",
+      ];
+}
+
 function getUnifiedReportUrl(item = {}) {
   if (item?.kind === "helios") return getHeliosReportMeta(item).htmlReportUrl;
   return item?.report_url ?? null;
@@ -788,8 +1043,8 @@ function estimateScanCredits(sourceType, engine, file = null) {
 
 //  Plan config 
 const PLAN_META = {
-  starter:    { name: "Starter",    color: "#6b7280", bg: "#f9fafb", credits: 500,    icon: Package },
-  pro:        { name: "Pro",        color: "#2563eb", bg: "#eff6ff", credits: 2000,   icon: Zap },
+  starter:    { name: PLAN_DISPLAY_NAMES.starter,    color: "#6b7280", bg: "#f9fafb", credits: 500,    icon: Package },
+  pro:        { name: PLAN_DISPLAY_NAMES.pro,        color: "#2563eb", bg: "#eff6ff", credits: 2000,   icon: Zap },
   team:       { name: "Team",       color: "#0891b2", bg: "#ecfeff", credits: 10000,  icon: Users },
   enterprise: { name: "Enterprise", color: "#7c3aed", bg: "#f5f3ff", credits: 999999, icon: Crown },
 };
@@ -800,14 +1055,29 @@ const DASHBOARD_PAGE_META = {
   performance: { label: "Performance", icon: Activity, keywords: "performance load jmeter testing runs" },
   scans: { label: "Code Scans", icon: Shield, keywords: "scans code security github zip sonar" },
   security: { label: "Security", icon: ScanLine, keywords: "security audit snyk osv dependency vulnerabilities reports" },
+  codepulse: { label: "Beta CodePulse", icon: Radar, keywords: "beta codepulse project health complexity duplication risk code quality" },
+  supplylens: { label: "Beta SupplyLens", icon: Package, keywords: "beta supplylens sbom cyclonedx dependencies license purl manifests" },
   helios: { label: "Helios AI", icon: Sparkles, keywords: "helios ai intelligence remediation credits fix suggestions" },
   billing: { label: "Billing & Credits", icon: CreditCard, keywords: "billing credits plan payments pricing" },
   reports: { label: "Reports", icon: FileText, keywords: "reports html findings exports report" },
   notifications: { label: "Notifications", icon: Bell, keywords: "notifications alerts approvals assignments activity feed" },
 };
 
+const PAGE_TOOL_REQUIREMENTS = {
+  performance: "performance",
+  scans: "codescan",
+  security: "security",
+  codepulse: "codepulse",
+  supplylens: "supplylens",
+  helios: "helios",
+};
+
 function isDashboardPage(value) {
   return typeof value === "string" && Object.prototype.hasOwnProperty.call(DASHBOARD_PAGE_META, value);
+}
+
+function getPageAccessTool(page) {
+  return PAGE_TOOL_REQUIREMENTS[page] ?? null;
 }
 
 const CREDIT_PACK_META = {
@@ -819,6 +1089,28 @@ const CREDIT_PACK_META = {
 
 //  Credit types config 
 const CREDIT_TYPES = [
+  {
+    id: "codepulse",
+    label: "CodePulse Credits",
+    description: "Project health and risk analysis",
+    icon: Radar,
+    color: "#0f766e",
+    bg: "#ecfeff",
+    border: "#a5f3fc",
+    gradient: "linear-gradient(135deg, #0f766e, #0891b2)",
+    available: true,
+  },
+  {
+    id: "supplylens",
+    label: "SupplyLens Credits",
+    description: "CycloneDX SBOM generation",
+    icon: Package,
+    color: "#c2410c",
+    bg: "#fff7ed",
+    border: "#fdba74",
+    gradient: "linear-gradient(135deg, #ea580c, #f97316)",
+    available: true,
+  },
   {
     id: "performance",
     label: "Performance Credits",
@@ -876,31 +1168,33 @@ const CREDIT_TYPES = [
   },
 ];
 
+const CREDIT_TYPE_META_BY_ID = Object.fromEntries(CREDIT_TYPES.map((type) => [type.id, type]));
+
 // Preset allocation templates
 const PRESETS = [
   {
     id: "balanced",
     name: "Balanced",
     description: "Equal distribution",
-    alloc: { performance: 33, codescan: 34, security: 33 },
+    alloc: { codepulse: 16, supplylens: 14, performance: 18, codescan: 24, security: 16, helios: 12 },
   },
   {
     id: "security_first",
     name: "Security First",
     description: "Heavy security focus",
-    alloc: { performance: 10, codescan: 20, security: 70 },
+    alloc: { codepulse: 12, supplylens: 26, performance: 8, codescan: 16, security: 26, helios: 12 },
   },
   {
     id: "performance_heavy",
     name: "Perf Heavy",
     description: "Load testing priority",
-    alloc: { performance: 60, codescan: 20, security: 20 },
+    alloc: { codepulse: 10, supplylens: 8, performance: 42, codescan: 18, security: 10, helios: 12 },
   },
   {
     id: "code_quality",
     name: "Code Quality",
     description: "Code scan focused",
-    alloc: { performance: 15, codescan: 65, security: 20 },
+    alloc: { codepulse: 26, supplylens: 12, performance: 10, codescan: 30, security: 10, helios: 12 },
   },
 ];
 
@@ -938,11 +1232,11 @@ function PaymentSuccessToast({ payment, onClose }) {
           <div style={{ fontSize: 15, fontWeight: 800, color: "white", fontFamily: "'Sora', sans-serif", marginBottom: 4 }}>Payment Successful</div>
           {isCredits && credits ? (
             <>
-              <div style={{ fontSize: 13, color: "#94a3b8", lineHeight: 1.55, marginBottom: 10 }}>Your account has been topped up with scan credits.</div>
+              <div style={{ fontSize: 13, color: "#94a3b8", lineHeight: 1.55, marginBottom: 10 }}>Your account has been topped up with platform credits.</div>
               <div style={{ display: "inline-flex", alignItems: "center", gap: 8, background: "rgba(22,163,74,0.12)", border: "1px solid rgba(22,163,74,0.25)", borderRadius: 10, padding: "8px 14px" }}>
                 <div style={{ width: 8, height: 8, borderRadius: "50%", background: "#16a34a", boxShadow: "0 0 6px #16a34a" }} />
                 <span style={{ fontSize: 22, fontWeight: 800, color: "#4ade80", fontFamily: "'Sora', sans-serif", lineHeight: 1 }}>+{credits.toLocaleString()}</span>
-                <span style={{ fontSize: 12, color: "#86efac", fontWeight: 600 }}>scan credits added</span>
+                <span style={{ fontSize: 12, color: "#86efac", fontWeight: 600 }}>platform credits added</span>
               </div>
             </>
           ) : (
@@ -975,6 +1269,8 @@ function CreditsWidget({ credits, loading, activePlan, creditsData }) {
   const displayCredits = Number.isFinite(credits) ? credits.toLocaleString() : "0";
   const allocation = getCreditAllocation(creditsData, credits);
   const allocationItems = [
+    { id: "codepulse", label: "Pulse", color: "#0f766e" },
+    { id: "supplylens", label: "SBOM", color: "#c2410c" },
     { id: "performance", label: "Perf", color: "#d97706" },
     { id: "codescan", label: "Code", color: "#2563eb" },
     { id: "security", label: "Security", color: "#16a34a" },
@@ -988,7 +1284,7 @@ function CreditsWidget({ credits, loading, activePlan, creditsData }) {
           <div style={{ width: 26, height: 26, borderRadius: 8, background: "rgba(22,163,74,0.15)", display: "flex", alignItems: "center", justifyContent: "center" }}>
             <ZapIcon size={13} color="#16a34a" />
           </div>
-          <span style={{ fontSize: 11, fontWeight: 700, color: "#15803d" }}>Scan Credits</span>
+          <span style={{ fontSize: 11, fontWeight: 700, color: "#15803d" }}>Platform Credits</span>
         </div>
         <span style={{ fontSize: 14, fontWeight: 800, color: loading ? "#9ca3af" : color, fontFamily: "'Sora', sans-serif" }}>
           {loading && !Number.isFinite(credits) ? "..." : displayCredits}
@@ -1617,6 +1913,7 @@ function CreditManagementPanel({ totalCredits, creditsLoading, creditsData, onUp
   const spentScanCredits = Number(creditsData?.spent_scan_credits ?? 0);
   const usagePct = earnedScanCredits > 0 ? Math.min((spentScanCredits / earnedScanCredits) * 100, 100) : 0;
   const allocation = getCreditAllocation(creditsData, totalCredits);
+  const teamAllocationSummaries = getTeamAllocationSummaries(creditsData);
   const [showAllocationModal, setShowAllocationModal] = useState(false);
   const [allocationSaving, setAllocationSaving] = useState(false);
   const [allocationError, setAllocationError] = useState("");
@@ -1850,6 +2147,80 @@ function CreditManagementPanel({ totalCredits, creditsLoading, creditsData, onUp
               </div>
             ))}
           </div>
+
+          {teamAllocationSummaries.length > 0 && (
+            <div style={{ border: "1px solid #eef2ff", borderRadius: 18, padding: "18px 18px 16px", background: "linear-gradient(135deg, #f8fbff, #ffffff)" }}>
+              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, marginBottom: 12, flexWrap: "wrap" }}>
+                <div>
+                  <div style={{ fontSize: 11, fontWeight: 800, color: "#9ca3af", textTransform: "uppercase", letterSpacing: "0.08em" }}>
+                    Team credit allocation
+                  </div>
+                  <div style={{ fontSize: 14, fontWeight: 800, color: "#111827", marginTop: 5 }}>
+                    Admin pool, allocated totals, unallocated credits, and per-team remaining buckets
+                  </div>
+                </div>
+                <span style={{ fontSize: 11, fontWeight: 700, color: "#4338ca", background: "#eef2ff", borderRadius: 999, padding: "6px 10px" }}>
+                  {teamAllocationSummaries.length} team workspace{teamAllocationSummaries.length === 1 ? "" : "s"}
+                </span>
+              </div>
+
+              <div style={{ display: "grid", gap: 12 }}>
+                {teamAllocationSummaries.map((wallet) => {
+                  const poolTotal = Object.values(wallet?.pool || {}).reduce((sum, value) => sum + Number(value ?? 0), 0);
+                  const allocatedTotal = Object.values(wallet?.allocated_totals || {}).reduce((sum, value) => sum + Number(value ?? 0), 0);
+                  const unallocatedTotal = Object.values(wallet?.unallocated_pool || {}).reduce((sum, value) => sum + Number(value ?? 0), 0);
+                  const remainingTotal = Object.values(wallet?.remaining || {}).reduce((sum, value) => sum + Number(value ?? 0), 0);
+                  return (
+                    <div key={wallet.team_id || wallet.team_name} style={{ border: "1px solid #e5e7eb", borderRadius: 16, padding: 16, background: "white" }}>
+                      <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 12, flexWrap: "wrap", marginBottom: 12 }}>
+                        <div>
+                          <div style={{ fontSize: 14, fontWeight: 800, color: "#111827" }}>{wallet.team_name || "Team workspace"}</div>
+                          <div style={{ fontSize: 12, color: "#64748b", marginTop: 4 }}>
+                            {(wallet.role || "member").toUpperCase()} • {Number(wallet.member_count ?? 0)} member{Number(wallet.member_count ?? 0) === 1 ? "" : "s"}
+                          </div>
+                        </div>
+                        <div style={{ display: "grid", gridTemplateColumns: "repeat(4, minmax(0, 1fr))", gap: 8, minWidth: 280, flex: "1 1 380px" }}>
+                          <div style={{ borderRadius: 12, background: "#f8fafc", padding: "10px 12px" }}>
+                            <div style={{ fontSize: 10, fontWeight: 800, color: "#94a3b8", textTransform: "uppercase", letterSpacing: "0.08em" }}>Admin Pool</div>
+                            <div style={{ fontSize: 16, fontWeight: 800, color: "#111827", marginTop: 6 }}>{poolTotal.toLocaleString()}</div>
+                          </div>
+                          <div style={{ borderRadius: 12, background: "#eff6ff", padding: "10px 12px" }}>
+                            <div style={{ fontSize: 10, fontWeight: 800, color: "#94a3b8", textTransform: "uppercase", letterSpacing: "0.08em" }}>Allocated</div>
+                            <div style={{ fontSize: 16, fontWeight: 800, color: "#1d4ed8", marginTop: 6 }}>{allocatedTotal.toLocaleString()}</div>
+                          </div>
+                          <div style={{ borderRadius: 12, background: "#f0fdf4", padding: "10px 12px" }}>
+                            <div style={{ fontSize: 10, fontWeight: 800, color: "#94a3b8", textTransform: "uppercase", letterSpacing: "0.08em" }}>Unallocated</div>
+                            <div style={{ fontSize: 16, fontWeight: 800, color: "#15803d", marginTop: 6 }}>{unallocatedTotal.toLocaleString()}</div>
+                          </div>
+                          <div style={{ borderRadius: 12, background: "#fff7ed", padding: "10px 12px" }}>
+                            <div style={{ fontSize: 10, fontWeight: 800, color: "#94a3b8", textTransform: "uppercase", letterSpacing: "0.08em" }}>Selected Remaining</div>
+                            <div style={{ fontSize: 16, fontWeight: 800, color: "#c2410c", marginTop: 6 }}>{remainingTotal.toLocaleString()}</div>
+                          </div>
+                        </div>
+                      </div>
+
+                      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(140px, 1fr))", gap: 10 }}>
+                        {Object.entries(wallet?.remaining || {}).map(([bucket, value]) => {
+                          const meta = CREDIT_TYPE_META_BY_ID[bucket];
+                          return (
+                            <div key={`${wallet.team_id}-${bucket}`} style={{ borderRadius: 12, background: meta?.bg || "#f8fafc", border: `1px solid ${meta?.border || "#e5e7eb"}`, padding: "10px 12px" }}>
+                              <div style={{ fontSize: 10, fontWeight: 800, color: "#94a3b8", textTransform: "uppercase", letterSpacing: "0.08em" }}>{meta?.label || bucket}</div>
+                              <div style={{ fontSize: 16, fontWeight: 800, color: meta?.color || "#111827", marginTop: 6 }}>
+                                {Number(value ?? 0).toLocaleString()}
+                              </div>
+                              <div style={{ fontSize: 11, color: "#64748b", marginTop: 4 }}>
+                                {Number(wallet?.usage?.[bucket] ?? 0).toLocaleString()} used / {Number(wallet?.allocation?.[bucket] ?? 0).toLocaleString()} allocated
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
 
           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))", gap: 12 }}>
             {rules.map((rule) => (
@@ -2358,6 +2729,13 @@ function StatusPill({ status }) {
     completed: { bg: "#dcfce7", color: "#16a34a", dot: "#16a34a", label: "Completed" },
     failed:    { bg: "#fee2e2", color: "#dc2626", dot: "#dc2626", label: "Failed" },
     running:   { bg: "#fef9c3", color: "#ca8a04", dot: "#ca8a04", label: "Running" },
+    queued:    { bg: "#eff6ff", color: "#2563eb", dot: "#2563eb", label: "Queued" },
+    initializing: { bg: "#eff6ff", color: "#2563eb", dot: "#2563eb", label: "Initializing" },
+    cloning:   { bg: "#eff6ff", color: "#2563eb", dot: "#2563eb", label: "Cloning" },
+    ingesting: { bg: "#ecfeff", color: "#0891b2", dot: "#0891b2", label: "Preparing Files" },
+    scanning:  { bg: "#fef9c3", color: "#ca8a04", dot: "#ca8a04", label: "Scanning" },
+    analyzing: { bg: "#fff7ed", color: "#ea580c", dot: "#ea580c", label: "Analyzing" },
+    generating_results: { bg: "#f5f3ff", color: "#7c3aed", dot: "#7c3aed", label: "Generating Results" },
     error:     { bg: "#fee2e2", color: "#dc2626", dot: "#dc2626", label: "Error" },
     pending:   { bg: "#f3f4f6", color: "#6b7280", dot: "#9ca3af", label: "Pending" },
   }[s] ?? { bg: "#f3f4f6", color: "#6b7280", dot: "#9ca3af", label: status ?? "-" };
@@ -2729,10 +3107,15 @@ function RunDetailModal({ runId, onClose }) {
   );
 }
 
-function HtmlReportModal({ title, subtitle, onClose, loadHtml }) {
+function HtmlReportModal({ title, subtitle, onClose, loadHtml, cacheKey }) {
   const [html, setHtml] = useState("");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const loadHtmlRef = useRef(loadHtml);
+
+  useEffect(() => {
+    loadHtmlRef.current = loadHtml;
+  }, [loadHtml]);
 
   useEffect(() => {
     let active = true;
@@ -2741,7 +3124,7 @@ function HtmlReportModal({ title, subtitle, onClose, loadHtml }) {
     setHtml("");
 
     Promise.resolve()
-      .then(() => loadHtml?.())
+      .then(() => loadHtmlRef.current?.())
       .then((value) => {
         if (!active) return;
         setHtml(value || "");
@@ -2757,7 +3140,7 @@ function HtmlReportModal({ title, subtitle, onClose, loadHtml }) {
     return () => {
       active = false;
     };
-  }, [loadHtml]);
+  }, [cacheKey]);
 
   return (
     <motion.div
@@ -2816,6 +3199,8 @@ function ScanToast({ message, type = "success", onClose }) {
     success: { bg: "#f0fdf4", border: "#bbf7d0", color: "#15803d", icon: CheckCircle },
     error:   { bg: "#fef2f2", border: "#fecaca", color: "#dc2626", icon: AlertTriangle },
     running: { bg: "#fef9c3", border: "#fde68a", color: "#a16207", icon: Clock },
+    warning: { bg: "#fff7ed", border: "#fdba74", color: "#c2410c", icon: AlertTriangle },
+    info:    { bg: "#eff6ff", border: "#bfdbfe", color: "#2563eb", icon: Bell },
   }[type] ?? { bg: "#eff6ff", border: "#bfdbfe", color: "#2563eb", icon: Shield };
   const Icon = cfg.icon;
   return (
@@ -2853,14 +3238,22 @@ function NewScanModal({ onClose, onSuccess, defaultEngine = "codescan" }) {
   const personalCredits = getCreditAllocation(walletData, walletData?.scan_credits ?? walletData?.credits ?? 0)[engineMeta.creditBucket] ?? 0;
   const teamWallets = Array.isArray(walletData?.team_wallets) ? walletData.team_wallets : [];
   const activeTeamWallet = teamWallets.find((wallet) => wallet.team_id === selectedTeamId) || teamWallets[0] || null;
+  const securityUnlocked = !walletData || hasToolAccess(walletData, "security");
   const availableCredits = creditSource === "team"
     ? Number(activeTeamWallet?.remaining?.[engineMeta.creditBucket] ?? 0)
     : Number(personalCredits ?? 0);
   const hasEnoughCredits = availableCredits >= estimatedCredits;
 
   useEffect(() => {
-    setEngine(defaultEngine === "security" ? "security" : "codescan");
-  }, [defaultEngine]);
+    const requestedEngine = defaultEngine === "security" ? "security" : "codescan";
+    setEngine(requestedEngine === "security" && !securityUnlocked ? "codescan" : requestedEngine);
+  }, [defaultEngine, securityUnlocked]);
+
+  useEffect(() => {
+    if (engine === "security" && !securityUnlocked) {
+      setEngine("codescan");
+    }
+  }, [engine, securityUnlocked]);
 
   useEffect(() => {
     if (!selectedTeamId && teamWallets[0]?.team_id) {
@@ -2888,6 +3281,16 @@ function NewScanModal({ onClose, onSuccess, defaultEngine = "codescan" }) {
     }, 1700);
     return () => clearInterval(timer);
   }, [loading, scanStages]);
+
+  const stagedProgress = loading
+    ? tab === "zip"
+      ? uploadProgress >= 100
+        ? 92
+        : Math.max(8, Math.round(uploadProgress * 0.58))
+      : 24
+    : result
+      ? getScanStageMeta(result).progress
+      : 0;
 
   const submit = async () => {
     setLoading(true);
@@ -2945,11 +3348,14 @@ function NewScanModal({ onClose, onSuccess, defaultEngine = "codescan" }) {
           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: 12, marginBottom: 18 }}>
             {Object.values(SCAN_ENGINE_META).map((option) => {
               const active = option.id === engine;
+              const locked = option.id === "security" && !securityUnlocked;
               const OptionIcon = option.icon;
               return (
                 <motion.button
                   key={option.id}
+                  disabled={locked}
                   onClick={() => {
+                    if (locked) return;
                     setEngine(option.id);
                     setError(null);
                     setResult(null);
@@ -2961,7 +3367,8 @@ function NewScanModal({ onClose, onSuccess, defaultEngine = "codescan" }) {
                     borderRadius: 15,
                     border: `1.5px solid ${active ? option.border : "#e5e7eb"}`,
                     background: active ? option.bg : "white",
-                    cursor: "pointer",
+                    cursor: locked ? "not-allowed" : "pointer",
+                    opacity: locked ? 0.65 : 1,
                     boxShadow: active ? `0 6px 20px ${option.color}12` : "none",
                   }}
                 >
@@ -2975,6 +3382,7 @@ function NewScanModal({ onClose, onSuccess, defaultEngine = "codescan" }) {
                     </div>
                   </div>
                   <div style={{ fontSize: 11, color: "#64748b", lineHeight: 1.55 }}>{option.description}</div>
+                  {locked ? <div style={{ fontSize: 10, color: "#b45309", fontWeight: 800, marginTop: 10 }}>Upgrade to {getRequiredPlanName("security")}</div> : null}
                 </motion.button>
               );
             })}
@@ -3008,13 +3416,23 @@ function NewScanModal({ onClose, onSuccess, defaultEngine = "codescan" }) {
             </div>
             {creditSource === "team" && teamWallets.length ? (
               <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr) auto", gap: 12, alignItems: "center" }}>
-                <select value={selectedTeamId} onChange={(event) => setSelectedTeamId(event.target.value)} style={inputStyle}>
-                  {teamWallets.map((wallet) => (
-                    <option key={wallet.team_id} value={wallet.team_id}>
-                      {wallet.team_name} • {wallet.role === "admin" ? "admin wallet" : "member allocation"}
-                    </option>
-                  ))}
-                </select>
+                <DropdownComponent
+                  title=""
+                  options={teamWallets.map((wallet) => ({
+                    id: wallet.team_id,
+                    label: wallet.team_name,
+                    description: wallet.role === "admin" ? "Admin wallet" : "Member allocation",
+                    badge: String(wallet.role || "team").toUpperCase(),
+                  }))}
+                  value={selectedTeamId}
+                  placeholder="Select team wallet"
+                  currentSelectionLabel="Shared team credits"
+                  descriptionText="Use the same team wallet selector everywhere BugAudit routes shared work."
+                  searchPlaceholder="Search team wallets..."
+                  emptyTitle="No team wallet available"
+                  emptyBody="Join or create a team workspace to unlock shared credits."
+                  onSelect={(option) => setSelectedTeamId(String(option.id))}
+                />
                 <div style={{ fontSize: 12, color: "#64748b", fontWeight: 700 }}>{Number(activeTeamWallet?.remaining?.[engineMeta.creditBucket] ?? 0).toLocaleString()} available</div>
               </div>
             ) : null}
@@ -3065,8 +3483,8 @@ function NewScanModal({ onClose, onSuccess, defaultEngine = "codescan" }) {
                 <input ref={fileRef} type="file" accept=".zip" style={{ display: "none" }} onChange={e => { setZipFile(e.target.files?.[0] ?? null); setError(null); }} />
                 <Upload size={24} color={zipFile ? "#2563eb" : "#9ca3af"} style={{ margin: "0 auto 10px" }} />
                 <div style={{ fontSize: 13, color: zipFile ? "#2563eb" : "#6b7280", fontWeight: 600, marginBottom: 3 }}>{zipFile ? zipFile.name : "Click to select a .zip file"}</div>
-                {zipFile && <div style={{ fontSize: 11, color: "#9ca3af" }}>{(zipFile.size / 1024).toFixed(1)} KB · {engineMeta.creditLabel} scale with file size</div>}
-                {!zipFile && <div style={{ fontSize: 11, color: "#9ca3af" }}>Upload a project archive and we will run the {engineMeta.label.toLowerCase()} after extraction.</div>}
+                {zipFile && <div style={{ fontSize: 11, color: "#9ca3af" }}>{(zipFile.size / (1024 * 1024)).toFixed(2)} MB · streamed in chunks · {engineMeta.creditLabel} scale with package size</div>}
+                {!zipFile && <div style={{ fontSize: 11, color: "#9ca3af" }}>Large archives are accepted and streamed into a background scan workspace automatically.</div>}
               </div>
               {loading && uploadProgress > 0 && (
                 <div style={{ marginTop: 10 }}>
@@ -3080,6 +3498,33 @@ function NewScanModal({ onClose, onSuccess, defaultEngine = "codescan" }) {
               )}
             </div>
           )}
+          <div style={{ marginBottom: 16, background: "linear-gradient(135deg, #eff6ff, #f8fafc)", border: "1px solid #bfdbfe", borderRadius: 14, padding: "14px 16px" }}>
+            <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 12, flexWrap: "wrap" }}>
+              <div>
+                <div style={{ fontSize: 12, fontWeight: 800, color: "#1d4ed8", letterSpacing: "0.04em", textTransform: "uppercase" }}>
+                  {loading ? activeStage : "Progress-aware intake"}
+                </div>
+                <div style={{ fontSize: 12, color: "#475569", marginTop: 4 }}>
+                  {loading
+                    ? tab === "zip" && uploadProgress < 100
+                      ? "Your archive is uploading now. BugAudit will queue extraction and scanning automatically after intake."
+                      : "The run is being queued and processed in the background so the dashboard stays responsive."
+                    : "BugAudit keeps large uploads moving with chunked intake, staged processing, and background execution."}
+                </div>
+              </div>
+              <div style={{ fontSize: 12, fontWeight: 800, color: "#111827" }}>{stagedProgress}%</div>
+            </div>
+            <div style={{ marginTop: 12, height: 8, borderRadius: 999, background: "#dbeafe", overflow: "hidden" }}>
+              <motion.div animate={{ width: `${stagedProgress}%` }} style={{ height: "100%", background: "linear-gradient(90deg, #2563eb, #0891b2)", borderRadius: 999 }} />
+            </div>
+            <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 10 }}>
+              {["Queued", "Initializing", "Scanning", "Analyzing", "Generating Results"].map((stage) => (
+                <span key={stage} style={{ fontSize: 10, fontWeight: 800, letterSpacing: "0.04em", textTransform: "uppercase", color: "#64748b", background: "white", border: "1px solid #dbeafe", borderRadius: 999, padding: "5px 9px" }}>
+                  {stage}
+                </span>
+              ))}
+            </div>
+          </div>
           {loading && (
             <div style={{ marginBottom: 16, background: "linear-gradient(135deg, #eff6ff, #f8fafc)", border: "1px solid #bfdbfe", borderRadius: 14, padding: "14px 16px" }}>
               <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 10 }}>
@@ -3156,6 +3601,7 @@ function ScanDetailModal({ runId, onClose, currentUser, onIssueAssigned }) {
   const [reportError, setReportError] = useState(null);
   const [teamContext, setTeamContext] = useState(null);
   const [assignBusyKey, setAssignBusyKey] = useState("");
+  const [assignmentDrafts, setAssignmentDrafts] = useState({});
   const pollRef = useRef(null);
 
   const fetchDetail = useCallback(async () => {
@@ -3167,7 +3613,7 @@ function ScanDetailModal({ runId, onClose, currentUser, onIssueAssigned }) {
       setError(null);
       setLoading(false);
 
-      if ((res?.status ?? "").toLowerCase() === "running") {
+      if (isLiveScanStatus(res?.status) || isLiveScanStatus(res?.progress_stage)) {
         pollRef.current = setTimeout(fetchDetail, 4000);
       }
     } catch (e) {
@@ -3186,6 +3632,7 @@ function ScanDetailModal({ runId, onClose, currentUser, onIssueAssigned }) {
     setReportPreviewHtml("");
     setReportError(null);
     setReportLoading(false);
+    setAssignmentDrafts({});
   }, [runId]);
 
   const result = data?.result ?? {};
@@ -3200,6 +3647,7 @@ function ScanDetailModal({ runId, onClose, currentUser, onIssueAssigned }) {
     return severity === "CRITICAL" || severity === "BLOCKER";
   });
   const reportMeta = getScanReportMeta(result);
+  const stageMeta = getScanStageMeta(data ?? {});
   const severityColor = { BLOCKER: "#dc2626", CRITICAL: "#ea580c", MAJOR: "#d97706", MINOR: "#2563eb", INFO: "#6b7280" };
   const issueAssignments = useMemo(() => {
     const list = Array.isArray(data?.issue_assignments) ? data.issue_assignments : [];
@@ -3213,6 +3661,10 @@ function ScanDetailModal({ runId, onClose, currentUser, onIssueAssigned }) {
     const members = teamContext?.team?.members ?? [];
     return members.filter((member) => member.id && member.team_role !== "admin");
   }, [teamContext]);
+  const recommendedDeveloperId = useMemo(() => {
+    const report = (teamContext?.team?.reports ?? []).find((item) => item.run_id === runId);
+    return report?.recommended_developer_id || developers[0]?.id || "";
+  }, [developers, runId, teamContext]);
 
   useEffect(() => {
     if (!data?.team_id) {
@@ -3247,6 +3699,22 @@ function ScanDetailModal({ runId, onClose, currentUser, onIssueAssigned }) {
     };
   }, [reportMeta.available, reportPreviewHtml, result, showReportPreview]);
 
+  useEffect(() => {
+    if (!isTeamAdmin || !recommendedDeveloperId || !issues.length) return;
+    setAssignmentDrafts((prev) => {
+      const next = { ...prev };
+      let changed = false;
+      issues.forEach((issue, index) => {
+        const issueKey = buildIssueAssignmentKey(issue, index);
+        if (!next[issueKey] && !issueAssignments[issueKey]?.developer_id) {
+          next[issueKey] = recommendedDeveloperId;
+          changed = true;
+        }
+      });
+      return changed ? next : prev;
+    });
+  }, [developers.length, isTeamAdmin, issueAssignments, issues, recommendedDeveloperId]);
+
   return (
     <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
       onClick={e => e.target === e.currentTarget && onClose()}
@@ -3263,7 +3731,7 @@ function ScanDetailModal({ runId, onClose, currentUser, onIssueAssigned }) {
             <div style={{ fontSize: 11, color: "#9ca3af", marginTop: 1 }}>{data ? getScanRunLabel(data) : "Loading audit summary..."}</div>
           </div>
           {data?.status && <StatusPill status={data.status} />}
-          {data?.status === "running" && <Spinner size={16} color="#ca8a04" />}
+          {stageMeta.active && <Spinner size={16} color="#ca8a04" />}
           <button onClick={onClose} style={{ width: 34, height: 34, borderRadius: 9, border: "1px solid #e5e7eb", background: "white", cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", color: "#6b7280" }}><X size={14} /></button>
         </div>
 
@@ -3290,12 +3758,23 @@ function ScanDetailModal({ runId, onClose, currentUser, onIssueAssigned }) {
                 ))}
               </div>
 
-              {data.status === "running" && (
-                <div style={{ display: "flex", alignItems: "center", gap: 12, background: "#fef9c3", border: "1px solid #fde68a", borderRadius: 12, padding: "14px 18px", marginBottom: 20 }}>
+              {stageMeta.active && (
+                <div style={{ background: "#fef9c3", border: "1px solid #fde68a", borderRadius: 12, padding: "14px 18px", marginBottom: 20 }}>
+                  <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
                   <Spinner size={18} color="#ca8a04" />
                   <div>
-                    <div style={{ fontSize: 13, fontWeight: 700, color: "#92400e" }}>Scan in progress...</div>
-                    <div style={{ fontSize: 11, color: "#a16207" }}>Results auto-refresh every 4 seconds while the scan is active.</div>
+                    <div style={{ fontSize: 13, fontWeight: 700, color: "#92400e" }}>{stageMeta.label}</div>
+                    <div style={{ fontSize: 11, color: "#a16207" }}>{stageMeta.detail}</div>
+                  </div>
+                </div>
+                  <div style={{ marginTop: 12 }}>
+                    <div style={{ height: 9, borderRadius: 999, background: "rgba(202,138,4,0.16)", overflow: "hidden" }}>
+                      <div style={{ height: "100%", width: `${stageMeta.progress}%`, borderRadius: 999, background: "linear-gradient(90deg, #f59e0b, #ca8a04)", transition: "width 220ms ease" }} />
+                    </div>
+                    <div style={{ marginTop: 8, display: "flex", justifyContent: "space-between", gap: 12, fontSize: 11, color: "#a16207" }}>
+                      <span>Results refresh automatically every 4 seconds.</span>
+                      <span>{stageMeta.progress}%</span>
+                    </div>
                   </div>
                 </div>
               )}
@@ -3381,7 +3860,7 @@ function ScanDetailModal({ runId, onClose, currentUser, onIssueAssigned }) {
                         </div>
                       </div>
                       <div style={{ fontSize: 11, fontWeight: 700, color: "#7c3aed", background: "#f5f3ff", borderRadius: 999, padding: "6px 10px" }}>
-                        {Object.keys(issueAssignments).length} issue assignments
+                        {Object.keys(issueAssignments).length} issue assignment{Object.keys(issueAssignments).length === 1 ? "" : "s"}
                       </div>
                     </div>
                   )}
@@ -3428,7 +3907,7 @@ function ScanDetailModal({ runId, onClose, currentUser, onIssueAssigned }) {
                               </div>
                             )}
                             <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, flexWrap: "wrap", marginTop: 10 }}>
-                              <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                      <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
                                 {assignment ? (
                                   <span style={{ fontSize: 11, fontWeight: 700, color: "#1d4ed8", background: "#eff6ff", border: "1px solid #bfdbfe", borderRadius: 999, padding: "5px 10px" }}>
                                     Assigned to {assignment.developer_name}
@@ -3438,19 +3917,40 @@ function ScanDetailModal({ runId, onClose, currentUser, onIssueAssigned }) {
                                     No developer assigned yet
                                   </span>
                                 )}
+                                {isTeamAdmin && !assignment && recommendedDeveloperId ? (
+                                  <span style={{ fontSize: 11, fontWeight: 700, color: "#166534", background: "#f0fdf4", border: "1px solid #bbf7d0", borderRadius: 999, padding: "5px 10px" }}>
+                                    Suggested next: {developers.find((developer) => developer.id === recommendedDeveloperId)?.name || "Recommended developer"}
+                                  </span>
+                                ) : null}
                               </div>
                               {isTeamAdmin ? (
                                 <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
-                                  <select id={`issue-assign-${index}`} defaultValue={assignment?.developer_id || ""} style={{ ...inputStyle, minWidth: 200, paddingTop: 9, paddingBottom: 9 }}>
-                                    <option value="">Select developer</option>
-                                    {developers.map((developer) => (
-                                      <option key={developer.id} value={developer.id}>{developer.name || developer.email}</option>
-                                    ))}
-                                  </select>
+                                  <div style={{ minWidth: 240, flex: "1 1 260px" }}>
+                                    <DropdownComponent
+                                      title=""
+                                      options={developers.map((developer) => ({
+                                        id: developer.id,
+                                        label: developer.name || developer.email || "Developer",
+                                        description: developer.email || "Workspace developer",
+                                        badge: "DEV",
+                                      }))}
+                                      value={assignmentDrafts[issueKey] ?? assignment?.developer_id ?? ""}
+                                      placeholder="Select developer"
+                                      currentSelectionLabel="Issue assignee"
+                                      descriptionText="Route this issue to the right developer without leaving the report."
+                                      searchPlaceholder="Search developers..."
+                                      emptyTitle="No developer found"
+                                      emptyBody="Try another name or invite the developer into this workspace first."
+                                      menuMode="fixed"
+                                      menuMaxHeight={320}
+                                      onSelect={(option) => {
+                                        setAssignmentDrafts((prev) => ({ ...prev, [issueKey]: String(option.id) }));
+                                      }}
+                                    />
+                                  </div>
                                   <button
                                     onClick={async () => {
-                                      const select = document.getElementById(`issue-assign-${index}`);
-                                      const developerId = select?.value;
+                                      const developerId = assignmentDrafts[issueKey] ?? assignment?.developer_id ?? "";
                                       if (!developerId) return;
                                       try {
                                         setAssignBusyKey(issueKey);
@@ -3470,7 +3970,7 @@ function ScanDetailModal({ runId, onClose, currentUser, onIssueAssigned }) {
                                         setAssignBusyKey("");
                                       }
                                     }}
-                                    disabled={assignBusyKey === issueKey}
+                                    disabled={assignBusyKey === issueKey || !(assignmentDrafts[issueKey] ?? assignment?.developer_id)}
                                     style={{ borderRadius: 10, border: "none", background: "#111827", color: "white", padding: "10px 12px", fontSize: 12, fontWeight: 700, cursor: "pointer" }}
                                   >
                                     {assignBusyKey === issueKey ? "Assigning..." : "Assign Developer"}
@@ -3548,7 +4048,7 @@ function ScanHistoryPage({ onNewScan, onRefreshCredits, currentUser }) {
   const total = codeScans.length;
   const completed = codeScans.filter((scan) => (scan.status ?? "").toLowerCase() === "completed").length;
   const failed = codeScans.filter((scan) => ["failed", "error"].includes((scan.status ?? "").toLowerCase())).length;
-  const running = codeScans.filter((scan) => (scan.status ?? "").toLowerCase() === "running").length;
+  const running = codeScans.filter((scan) => isLiveScanStatus(scan?.status) || isLiveScanStatus(scan?.progress_stage)).length;
   const totalCredits = codeScans.reduce((sum, scan) => sum + (scan.credits_used ?? 0), 0);
   const filteredScans = codeScans.filter((scan) => getScanSearchText(scan).includes(query.trim().toLowerCase()));
 
@@ -3672,7 +4172,7 @@ function SecurityPage({ onNewAudit, onRefreshCredits, currentUser }) {
       setError(null);
       setLoading(false);
 
-      const hasRunning = enriched.some((scan) => (scan.status ?? "").toLowerCase() === "running");
+      const hasRunning = enriched.some((scan) => isLiveScanStatus(scan?.status) || isLiveScanStatus(scan?.progress_stage));
       if (hasRunning) {
         pollRef.current = setTimeout(() => {
           fetchSecurityScans();
@@ -3695,7 +4195,7 @@ function SecurityPage({ onNewAudit, onRefreshCredits, currentUser }) {
   }, [onRefreshCredits, scans]);
 
   const completedScans = scans.filter((scan) => (scan.status ?? "").toLowerCase() === "completed");
-  const running = scans.filter((scan) => (scan.status ?? "").toLowerCase() === "running").length;
+  const running = scans.filter((scan) => isLiveScanStatus(scan?.status) || isLiveScanStatus(scan?.progress_stage)).length;
   const totalCredits = scans.reduce((sum, scan) => sum + Number(scan.credits_used ?? 0), 0);
   const avgScoreRaw = completedScans.map((scan) => getSecurityScore(scan.result ?? {})).filter((score) => score !== null);
   const avgScore = avgScoreRaw.length ? Math.round(avgScoreRaw.reduce((sum, score) => sum + score, 0) / avgScoreRaw.length) : null;
@@ -3832,6 +4332,1314 @@ function SecurityPage({ onNewAudit, onRefreshCredits, currentUser }) {
   );
 }
 
+function parseCommaSeparatedList(value) {
+  return String(value || "")
+    .split(",")
+    .map((item) => item.trim())
+    .filter(Boolean);
+}
+
+function CodePulsePage({ creditsData, onRefreshCredits }) {
+  const [history, setHistory] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState("");
+  const [query, setQuery] = useState("");
+  const [selectedRunId, setSelectedRunId] = useState("");
+  const [creditSource, setCreditSource] = useState("personal");
+  const [teamId, setTeamId] = useState(localStorage.getItem("bugaudit:active-team-id") || "");
+  const [sourceMode, setSourceMode] = useState("github");
+  const [uploadFile, setUploadFile] = useState(null);
+  const [folderFiles, setFolderFiles] = useState([]);
+  const [uploadProgress, setUploadProgress] = useState(0);
+  const [form, setForm] = useState({
+    repo_url: "",
+    source_label: "",
+    max_file_size_mb: 10,
+    top_risky_limit: 10,
+    include_extensions: "",
+    exclude_dirs: "",
+    use_cache: true,
+  });
+  const fileInputRef = useRef(null);
+  const folderInputRef = useRef(null);
+  const [fileQuery, setFileQuery] = useState("");
+  const [selectedFilePath, setSelectedFilePath] = useState("");
+
+  const toolMeta = DEVSECOPS_TOOL_META.codepulse;
+  const totalCredits = Number(creditsData?.scan_credits ?? creditsData?.credits ?? 0);
+  const personalCredits = getToolWalletBalance(creditsData, toolMeta.creditBucket, totalCredits);
+  const teamWallets = Array.isArray(creditsData?.team_wallets) ? creditsData.team_wallets : [];
+  const activeTeamWallet = teamWallets.find((wallet) => wallet.team_id === teamId) || teamWallets[0] || null;
+  const availableCredits = creditSource === "team"
+    ? Number(activeTeamWallet?.remaining?.[toolMeta.creditBucket] ?? 0)
+    : Number(personalCredits ?? 0);
+  const latestRun = history[0] || null;
+  const selectedRun = history.find((run) => run.run_id === selectedRunId) || latestRun;
+  const filteredHistory = history.filter((run) => getDevsecopsRunSearchText(run).includes(query.trim().toLowerCase()));
+  const avgHealthScore = history.length
+    ? Math.round(history.map((run) => getCodePulseHealthScore(run) ?? 0).reduce((sum, value) => sum + value, 0) / history.length)
+    : null;
+  const creditsSpent = history.reduce((sum, run) => sum + Number(run?.credits_used ?? 0), 0);
+  const riskCount = Number(selectedRun?.summary?.risk_distribution?.HIGH ?? 0) + Number(selectedRun?.summary?.risk_distribution?.CRITICAL ?? 0);
+  const scoreSeries = history.slice(0, 8).reverse().map((run) => getCodePulseHealthScore(run) ?? 0);
+  const riskSeries = history.slice(0, 8).reverse().map((run) => Number(run?.summary?.risk_distribution?.HIGH ?? 0) + Number(run?.summary?.risk_distribution?.CRITICAL ?? 0));
+  const completedRuns = history.filter((run) => run.status === "completed");
+  const selectedRiskFiles = Array.isArray(selectedRun?.result?.risk_files) ? selectedRun.result.risk_files.slice(0, 8) : [];
+  const allScannedFiles = Array.isArray(selectedRun?.result?.files) ? selectedRun.result.files : [];
+  const filteredScannedFiles = allScannedFiles.filter((file) =>
+    `${file?.path || ""} ${file?.extension || ""} ${file?.risk_level || ""}`.toLowerCase().includes(fileQuery.trim().toLowerCase())
+  );
+  const selectedFile = filteredScannedFiles.find((file) => file.path === selectedFilePath)
+    || allScannedFiles.find((file) => file.path === selectedFilePath)
+    || filteredScannedFiles[0]
+    || allScannedFiles[0]
+    || null;
+  const selectedBreakdown = [
+    { label: "Complexity", value: Number(selectedRun?.health_breakdown?.complexity_score ?? 0), color: "#0891b2" },
+    { label: "Duplication", value: Number(selectedRun?.health_breakdown?.duplication_score ?? 0), color: "#7c3aed" },
+    { label: "Comments", value: Number(selectedRun?.health_breakdown?.comment_coverage_score ?? 0), color: "#16a34a" },
+    { label: "TODO Debt", value: Number(selectedRun?.health_breakdown?.todo_debt_score ?? 0), color: "#f59e0b" },
+    { label: "Size Balance", value: Number(selectedRun?.health_breakdown?.size_balance_score ?? 0), color: "#ef4444" },
+  ];
+  const canSubmit = sourceMode === "zip"
+    ? Boolean(uploadFile)
+    : sourceMode === "github"
+      ? Boolean(form.repo_url.trim())
+      : folderFiles.length > 0;
+  const selectedFolderLabel = folderFiles[0]?.webkitRelativePath
+    ? folderFiles[0].webkitRelativePath.split("/")[0]
+    : "";
+  const estimatedCost = Math.max(
+    18 +
+      Math.min(parseCommaSeparatedList(form.include_extensions).length, 4) * 2 +
+      Math.min(parseCommaSeparatedList(form.exclude_dirs).length, 3) +
+      Math.min(Math.max(Number(form.top_risky_limit || 0), 0), 20) +
+      Math.max(Math.floor(Number(form.max_file_size_mb || 0) / 10), 0),
+    18,
+  );
+
+  const fetchHistory = useCallback(async () => {
+    setLoading(true);
+    try {
+      const res = await api.get("/devsecops/codepulse/history");
+      const runs = Array.isArray(res?.runs) ? res.runs : [];
+      setHistory(runs);
+      setSelectedRunId((current) => current || runs[0]?.run_id || "");
+      setError("");
+    } catch (err) {
+      setError(err.message || "Could not load CodePulse history");
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    fetchHistory();
+  }, [fetchHistory]);
+
+  useEffect(() => {
+    if (!selectedRunId && history[0]?.run_id) {
+      setSelectedRunId(history[0].run_id);
+    }
+  }, [history, selectedRunId]);
+
+  useEffect(() => {
+    if (selectedFile?.path && selectedFile.path !== selectedFilePath) {
+      setSelectedFilePath(selectedFile.path);
+    }
+  }, [selectedFile?.path, selectedFilePath]);
+
+  useEffect(() => {
+    if (creditSource === "team" && !teamWallets.length) {
+      setCreditSource("personal");
+    }
+    if (!teamId && teamWallets[0]?.team_id) {
+      setTeamId(teamWallets[0].team_id);
+    }
+  }, [creditSource, teamId, teamWallets]);
+
+  const runCodePulse = async () => {
+    setSubmitting(true);
+    setError("");
+    setUploadProgress(0);
+    try {
+      const common = {
+        max_file_size_mb: Number(form.max_file_size_mb || 10),
+        top_risky_limit: Number(form.top_risky_limit || 10),
+        include_extensions: parseCommaSeparatedList(form.include_extensions),
+        exclude_dirs: parseCommaSeparatedList(form.exclude_dirs),
+        use_cache: Boolean(form.use_cache),
+        credit_source: creditSource,
+        team_id: creditSource === "team" ? teamId || null : null,
+      };
+      let data;
+      if (sourceMode === "zip") {
+        if (!uploadFile) throw new Error("Choose a ZIP file to analyze");
+        data = await api.uploadDevsecopsZip("/devsecops/codepulse/upload", uploadFile, setUploadProgress, {
+          source_label: form.source_label.trim() || uploadFile.name,
+          max_file_size_mb: String(common.max_file_size_mb),
+          top_risky_limit: String(common.top_risky_limit),
+          include_extensions: common.include_extensions.join(","),
+          exclude_dirs: common.exclude_dirs.join(","),
+          use_cache: String(common.use_cache),
+          credit_source: common.credit_source,
+          team_id: common.team_id || "",
+        });
+      } else if (sourceMode === "path") {
+        if (!folderFiles.length) throw new Error("Choose a local folder to analyze");
+        data = await api.uploadDevsecopsFolder("/devsecops/codepulse/folder", folderFiles, setUploadProgress, {
+          source_label: form.source_label.trim() || selectedFolderLabel || "Local Folder",
+          max_file_size_mb: String(common.max_file_size_mb),
+          top_risky_limit: String(common.top_risky_limit),
+          include_extensions: common.include_extensions.join(","),
+          exclude_dirs: common.exclude_dirs.join(","),
+          use_cache: String(common.use_cache),
+          credit_source: common.credit_source,
+          team_id: common.team_id || "",
+        });
+      } else {
+        const payload = {
+          ...common,
+          source_type: sourceMode,
+          source_label: form.source_label.trim() || null,
+          repo_url: sourceMode === "github" ? form.repo_url.trim() : null,
+          project_path: null,
+        };
+        data = await api.post("/devsecops/codepulse/run", payload);
+      }
+      setHistory((current) => [data, ...current.filter((run) => run.run_id !== data.run_id)]);
+      setSelectedRunId(data.run_id);
+      if (sourceMode === "zip") {
+        setUploadFile(null);
+        setUploadProgress(100);
+        if (fileInputRef.current) fileInputRef.current.value = "";
+      } else if (sourceMode === "path") {
+        setFolderFiles([]);
+        setUploadProgress(100);
+        if (folderInputRef.current) folderInputRef.current.value = "";
+      }
+      await onRefreshCredits?.();
+    } catch (err) {
+      setError(err.message || "CodePulse run failed");
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  return (
+    <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }}>
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 340px), 1fr))", gap: 18, marginBottom: 18 }}>
+        <div style={{ borderRadius: 24, padding: 24, color: "white", background: "linear-gradient(135deg, #082f49 0%, #0f766e 55%, #38bdf8 100%)", boxShadow: "0 22px 60px rgba(8,145,178,0.22)" }}>
+          <div style={{ display: "flex", justifyContent: "space-between", gap: 18, flexWrap: "wrap", marginBottom: 20 }}>
+            <div style={{ minWidth: 0, flex: 1 }}>
+              <div style={{ display: "inline-flex", alignItems: "center", gap: 8, padding: "6px 12px", borderRadius: 999, background: "rgba(255,255,255,0.12)", border: "1px solid rgba(255,255,255,0.2)", fontSize: 11, fontWeight: 800, letterSpacing: "0.08em", textTransform: "uppercase" }}>
+                <Radar size={14} />
+                CodePulse Workspace
+              </div>
+              <div style={{ fontSize: 30, fontWeight: 800, marginTop: 16, fontFamily: "'Sora', sans-serif", lineHeight: 1.1 }}>Analyze repos, ZIP uploads, or live workspace paths without manual friction.</div>
+              <div style={{ fontSize: 14, color: "rgba(255,255,255,0.82)", marginTop: 12, lineHeight: 1.7, maxWidth: 720 }}>
+                Feed CodePulse a GitHub link, upload an archive, or point it at a local path. The page keeps run provenance, risk drift, health dimensions, and file-level hotspots in one place.
+              </div>
+            </div>
+            <div style={{ minWidth: 240, display: "grid", gap: 10, alignSelf: "stretch" }}>
+              <div style={{ borderRadius: 18, padding: 16, background: "rgba(255,255,255,0.12)", border: "1px solid rgba(255,255,255,0.18)" }}>
+                <div style={{ fontSize: 11, letterSpacing: "0.08em", textTransform: "uppercase", color: "rgba(255,255,255,0.68)", fontWeight: 800 }}>Average Health</div>
+                <div style={{ fontSize: 34, fontWeight: 800, marginTop: 8, fontFamily: "'Sora', sans-serif" }}>{avgHealthScore ?? "-"}</div>
+                <div style={{ marginTop: 10 }}>{scoreSeries.length > 1 ? <Sparkline data={scoreSeries} color="#f8fafc" width={140} height={42} /> : <div style={{ fontSize: 12, color: "rgba(255,255,255,0.7)" }}>Run a few analyses to see score movement.</div>}</div>
+              </div>
+              <div style={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: 10 }}>
+                <div style={{ borderRadius: 18, padding: 16, background: "rgba(6,182,212,0.18)", border: "1px solid rgba(255,255,255,0.14)" }}>
+                  <div style={{ fontSize: 11, textTransform: "uppercase", letterSpacing: "0.08em", color: "rgba(255,255,255,0.68)", fontWeight: 800 }}>Wallet</div>
+                  <div style={{ fontSize: 24, fontWeight: 800, marginTop: 8 }}>{availableCredits.toLocaleString()}</div>
+                  <div style={{ fontSize: 12, color: "rgba(255,255,255,0.76)", marginTop: 4 }}>{creditSource === "team" ? "Team balance" : "Personal balance"}</div>
+                </div>
+                <div style={{ borderRadius: 18, padding: 16, background: "rgba(14,165,233,0.16)", border: "1px solid rgba(255,255,255,0.14)" }}>
+                  <div style={{ fontSize: 11, textTransform: "uppercase", letterSpacing: "0.08em", color: "rgba(255,255,255,0.68)", fontWeight: 800 }}>High Risk</div>
+                  <div style={{ fontSize: 24, fontWeight: 800, marginTop: 8 }}>{riskCount}</div>
+                  <div style={{ marginTop: 8 }}>{riskSeries.length > 1 ? <MiniBar values={riskSeries} color="#fca5a5" /> : <div style={{ fontSize: 12, color: "rgba(255,255,255,0.76)" }}>Risk trend will appear here.</div>}</div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(160px, 1fr))", gap: 12 }}>
+            {[
+              { label: "Completed Baselines", value: completedRuns.length, sub: "Reusable health snapshots" },
+              { label: "Credits Spent", value: creditsSpent.toLocaleString(), sub: "Historical wallet burn" },
+              { label: "Latest Grade", value: selectedRun?.health_breakdown?.grade ?? "-", sub: "Selected analysis grade" },
+              { label: "Scanned Files", value: Number(selectedRun?.summary?.scanned_files ?? 0).toLocaleString(), sub: "Latest coverage depth" },
+            ].map((item) => (
+              <div key={item.label} style={{ borderRadius: 18, padding: 16, background: "rgba(255,255,255,0.1)", border: "1px solid rgba(255,255,255,0.14)" }}>
+                <div style={{ fontSize: 11, textTransform: "uppercase", letterSpacing: "0.08em", color: "rgba(255,255,255,0.7)", fontWeight: 800 }}>{item.label}</div>
+                <div style={{ fontSize: 24, fontWeight: 800, marginTop: 8 }}>{item.value}</div>
+                <div style={{ fontSize: 12, color: "rgba(255,255,255,0.74)", marginTop: 4 }}>{item.sub}</div>
+              </div>
+            ))}
+          </div>
+        </div>
+
+        <Card style={{ borderRadius: 24 }}>
+          <div style={{ padding: 22 }}>
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, flexWrap: "wrap", marginBottom: 14 }}>
+              <div>
+                <div style={{ fontSize: 22, fontWeight: 800, color: "#111827", fontFamily: "'Sora', sans-serif" }}>New CodePulse Run</div>
+                <div style={{ fontSize: 12, color: "#64748b", marginTop: 4 }}>Pick a source type, set scope rules, and launch a new health baseline.</div>
+              </div>
+              <div style={{ fontSize: 12, fontWeight: 800, color: toolMeta.color, background: toolMeta.bg, border: `1px solid ${toolMeta.border}`, borderRadius: 999, padding: "8px 12px" }}>
+                ~{estimatedCost} credits estimated
+              </div>
+            </div>
+
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(110px, 1fr))", gap: 10, marginBottom: 14 }}>
+              {[
+                { id: "github", label: "GitHub", icon: Link, hint: "Paste repo URL" },
+                { id: "zip", label: "ZIP Upload", icon: Upload, hint: "Drop packaged code" },
+                { id: "path", label: "Local Folder", icon: FolderOpen, hint: "Pick from this system" },
+              ].map((mode) => {
+                const Icon = mode.icon;
+                const active = sourceMode === mode.id;
+                return (
+                  <button
+                    key={mode.id}
+                    onClick={() => setSourceMode(mode.id)}
+                    style={{
+                      borderRadius: 16,
+                      border: active ? `1px solid ${toolMeta.border}` : "1px solid #e5e7eb",
+                      background: active ? toolMeta.bg : "#fff",
+                      padding: "14px 12px",
+                      textAlign: "left",
+                      cursor: "pointer",
+                    }}
+                  >
+                    <div style={{ width: 36, height: 36, borderRadius: 12, background: active ? "#fff" : "#f8fafc", display: "flex", alignItems: "center", justifyContent: "center", marginBottom: 10 }}>
+                      <Icon size={16} color={active ? toolMeta.color : "#64748b"} />
+                    </div>
+                    <div style={{ fontSize: 13, fontWeight: 800, color: "#111827" }}>{mode.label}</div>
+                    <div style={{ fontSize: 11, color: "#64748b", marginTop: 4 }}>{mode.hint}</div>
+                  </button>
+                );
+              })}
+            </div>
+
+            <div style={{ display: "grid", gap: 10 }}>
+              {sourceMode === "github" ? (
+                <input value={form.repo_url} onChange={(event) => setForm((current) => ({ ...current, repo_url: event.target.value }))} placeholder="https://github.com/org/repo" style={{ ...inputStyle, background: "white" }} />
+              ) : null}
+
+              {sourceMode === "path" ? (
+                <div style={{ border: "1px dashed #bae6fd", background: "#f0f9ff", borderRadius: 16, padding: 14 }}>
+                  <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, flexWrap: "wrap" }}>
+                    <div>
+                      <div style={{ fontSize: 13, fontWeight: 800, color: "#0f172a" }}>{selectedFolderLabel || "Choose a local folder"}</div>
+                      <div style={{ fontSize: 11, color: "#64748b", marginTop: 4 }}>
+                        Pick a folder from your system and BugAudit will upload its contents securely for this run.
+                      </div>
+                    </div>
+                    <ActionBtn onClick={() => folderInputRef.current?.click()} icon={FolderOpen} variant="ghost">
+                      {folderFiles.length ? "Replace Folder" : "Select Folder"}
+                    </ActionBtn>
+                  </div>
+                  <input
+                    ref={folderInputRef}
+                    type="file"
+                    multiple
+                    style={{ display: "none" }}
+                    {...{ webkitdirectory: "", directory: "" }}
+                    onChange={(event) => {
+                      const files = Array.from(event.target.files || []);
+                      setFolderFiles(files);
+                      const label = files[0]?.webkitRelativePath?.split("/")[0] || "";
+                      setForm((current) => ({ ...current, source_label: label || current.source_label }));
+                    }}
+                  />
+                  {folderFiles.length ? (
+                    <div style={{ display: "flex", gap: 12, flexWrap: "wrap", marginTop: 12, fontSize: 11, color: "#64748b" }}>
+                      <span>{folderFiles.length.toLocaleString()} files selected</span>
+                      <span>Folder picker replaces manual path entry</span>
+                    </div>
+                  ) : null}
+                </div>
+              ) : null}
+
+              {sourceMode === "zip" ? (
+                <div style={{ border: "1px dashed #bae6fd", background: "#f0f9ff", borderRadius: 16, padding: 14 }}>
+                  <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, flexWrap: "wrap" }}>
+                    <div>
+                      <div style={{ fontSize: 13, fontWeight: 800, color: "#0f172a" }}>{uploadFile ? uploadFile.name : "Choose a ZIP archive"}</div>
+                      <div style={{ fontSize: 11, color: "#64748b", marginTop: 4 }}>Upload a packaged repo, monorepo slice, or exported source bundle.</div>
+                    </div>
+                    <ActionBtn onClick={() => fileInputRef.current?.click()} icon={Upload} variant="ghost">{uploadFile ? "Replace ZIP" : "Select ZIP"}</ActionBtn>
+                  </div>
+                  <input
+                    ref={fileInputRef}
+                    type="file"
+                    accept=".zip"
+                    style={{ display: "none" }}
+                    onChange={(event) => {
+                      const file = event.target.files?.[0] || null;
+                      setUploadFile(file);
+                      setForm((current) => ({ ...current, source_label: file?.name || current.source_label }));
+                    }}
+                  />
+                  {uploadProgress > 0 ? (
+                    <div style={{ marginTop: 12 }}>
+                      <div style={{ height: 8, borderRadius: 999, background: "#dbeafe", overflow: "hidden" }}>
+                        <div style={{ width: `${uploadProgress}%`, height: "100%", background: "linear-gradient(90deg, #0891b2, #38bdf8)" }} />
+                      </div>
+                      <div style={{ fontSize: 11, color: "#64748b", marginTop: 6 }}>{uploadProgress}% uploaded</div>
+                    </div>
+                  ) : null}
+                </div>
+              ) : null}
+
+              <input value={form.source_label} onChange={(event) => setForm((current) => ({ ...current, source_label: event.target.value }))} placeholder="Optional project label for reports" style={{ ...inputStyle, background: "white" }} />
+
+              <div style={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: 10 }}>
+                <div>
+                  <div style={{ fontSize: 11, fontWeight: 800, color: "#334155", marginBottom: 6 }}>Max file size scanned (MB)</div>
+                  <input type="number" min="1" value={form.max_file_size_mb} onChange={(event) => setForm((current) => ({ ...current, max_file_size_mb: event.target.value }))} placeholder="10" style={{ ...inputStyle, background: "white" }} />
+                  <div style={{ fontSize: 11, color: "#94a3b8", marginTop: 6 }}>Skip very large generated files or bundles.</div>
+                </div>
+                <div>
+                  <div style={{ fontSize: 11, fontWeight: 800, color: "#334155", marginBottom: 6 }}>Top risky files to highlight</div>
+                  <input type="number" min="1" value={form.top_risky_limit} onChange={(event) => setForm((current) => ({ ...current, top_risky_limit: event.target.value }))} placeholder="10" style={{ ...inputStyle, background: "white" }} />
+                  <div style={{ fontSize: 11, color: "#94a3b8", marginTop: 6 }}>This is why you were seeing the `10` and `10` inputs.</div>
+                </div>
+              </div>
+
+              <div style={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: 10 }}>
+                <div>
+                  <div style={{ fontSize: 11, fontWeight: 800, color: "#334155", marginBottom: 6 }}>File extensions to include</div>
+                  <input value={form.include_extensions} onChange={(event) => setForm((current) => ({ ...current, include_extensions: event.target.value }))} placeholder=".py,.js,.ts,.tsx" style={{ ...inputStyle, background: "white" }} />
+                  <div style={{ fontSize: 11, color: "#94a3b8", marginTop: 6 }}>Optional. Use this only to narrow analysis to specific languages.</div>
+                </div>
+                <div>
+                  <div style={{ fontSize: 11, fontWeight: 800, color: "#334155", marginBottom: 6 }}>Folders to ignore</div>
+                  <input value={form.exclude_dirs} onChange={(event) => setForm((current) => ({ ...current, exclude_dirs: event.target.value }))} placeholder=".venv,dist,node_modules,.next" style={{ ...inputStyle, background: "white" }} />
+                  <div style={{ fontSize: 11, color: "#94a3b8", marginTop: 6 }}>Optional. Useful for build output, caches, and vendored code.</div>
+                </div>
+              </div>
+
+              <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                {[
+                  { label: "Frontend Focus", include_extensions: ".js,.jsx,.ts,.tsx,.css", exclude_dirs: "dist,node_modules,.next" },
+                  { label: "Python Service", include_extensions: ".py,.toml,.yaml", exclude_dirs: ".venv,__pycache__,dist" },
+                  { label: "Monorepo Trim", include_extensions: ".js,.ts,.py,.go", exclude_dirs: "node_modules,dist,build,vendor" },
+                ].map((preset) => (
+                  <button
+                    key={preset.label}
+                    onClick={() => setForm((current) => ({ ...current, include_extensions: preset.include_extensions, exclude_dirs: preset.exclude_dirs }))}
+                    style={{ borderRadius: 999, border: "1px solid #e5e7eb", background: "#fff", color: "#475569", fontSize: 11, fontWeight: 700, padding: "7px 11px", cursor: "pointer" }}
+                  >
+                    {preset.label}
+                  </button>
+                ))}
+              </div>
+
+              <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+                <button onClick={() => setCreditSource("personal")} style={{ border: creditSource === "personal" ? "1px solid #111827" : "1px solid #e5e7eb", background: creditSource === "personal" ? "#111827" : "white", color: creditSource === "personal" ? "white" : "#475569", borderRadius: 12, padding: "10px 12px", fontWeight: 800, cursor: "pointer" }}>Personal</button>
+                <button onClick={() => teamWallets.length && setCreditSource("team")} disabled={!teamWallets.length} style={{ border: creditSource === "team" ? `1px solid ${toolMeta.color}` : "1px solid #e5e7eb", background: creditSource === "team" ? toolMeta.bg : "white", color: creditSource === "team" ? toolMeta.color : "#475569", borderRadius: 12, padding: "10px 12px", fontWeight: 800, cursor: teamWallets.length ? "pointer" : "not-allowed", opacity: teamWallets.length ? 1 : 0.55 }}>Team</button>
+                <label style={{ display: "inline-flex", alignItems: "center", gap: 8, fontSize: 12, color: "#475569", fontWeight: 700, marginLeft: "auto" }}>
+                  <input type="checkbox" checked={form.use_cache} onChange={(event) => setForm((current) => ({ ...current, use_cache: event.target.checked }))} />
+                  Reuse cache
+                </label>
+              </div>
+
+              {creditSource === "team" && teamWallets.length ? (
+                <DropdownComponent
+                  title="Charge team wallet"
+                  options={teamWallets.map((wallet) => ({
+                    id: wallet.team_id,
+                    label: wallet.team_name,
+                    description: `${wallet.role} • ${Number(wallet.remaining?.[toolMeta.creditBucket] ?? 0).toLocaleString()} credits available`,
+                    badge: String(wallet.role || "").toUpperCase(),
+                  }))}
+                  value={teamId}
+                  placeholder="Select team wallet"
+                  currentSelectionLabel="Team workspace"
+                  onSelect={(option) => {
+                    const nextTeamId = String(option.id);
+                    setTeamId(nextTeamId);
+                    localStorage.setItem("bugaudit:active-team-id", nextTeamId);
+                  }}
+                />
+              ) : null}
+
+              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, flexWrap: "wrap" }}>
+                <div style={{ fontSize: 12, color: "#64748b" }}>{availableCredits.toLocaleString()} {toolMeta.creditLabel.toLowerCase()} available in the selected wallet.</div>
+                <div style={{ display: "flex", gap: 8 }}>
+                  <ActionBtn onClick={fetchHistory} icon={RefreshCw} variant="ghost">Refresh</ActionBtn>
+                  <ActionBtn onClick={runCodePulse} icon={Play} disabled={submitting || !canSubmit}>{submitting ? "Running..." : "Analyze Project"}</ActionBtn>
+                </div>
+              </div>
+
+              {error ? <div style={{ color: "#b91c1c", background: "#fef2f2", border: "1px solid #fecaca", borderRadius: 12, padding: 12, fontSize: 12 }}>{error}</div> : null}
+            </div>
+          </div>
+        </Card>
+      </div>
+
+      <div style={{ ...dashboardStatGridStyle, marginBottom: 18 }}>
+        <StatCard label="Runs" value={loading ? null : history.length} loading={loading} icon={Radar} color={toolMeta.color} sub="Saved CodePulse analyses" />
+        <StatCard label="Average Health" value={loading ? null : avgHealthScore ?? "-"} loading={loading} icon={Target} color="#2563eb" sub="Across stored runs" sparkData={scoreSeries.length > 1 ? scoreSeries : undefined} />
+        <StatCard label="Credits Spent" value={loading ? null : creditsSpent.toLocaleString()} loading={loading} icon={ZapIcon} color="#d97706" sub="CodePulse wallet usage" />
+        <StatCard label="Latest Grade" value={loading ? null : selectedRun?.health_breakdown?.grade ?? "-"} loading={loading} icon={CheckCircle} color="#16a34a" sub="Health grade A to F" />
+      </div>
+
+      <div style={{ ...dashboardSplitGridStyle, marginBottom: 18 }}>
+        <Card>
+          <CardHeader title="CodePulse History" sub="Stored project health analyses" right={<span style={{ fontSize: 11, color: "#94a3b8" }}>{filteredHistory.length} visible</span>} />
+          <div style={{ padding: "0 20px 18px" }}>
+            <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search by project, repo URL, source type, or run id" style={{ ...inputStyle, background: "white", marginBottom: 14 }} />
+            <div style={{ display: "grid", gap: 10 }}>
+              {filteredHistory.length ? filteredHistory.map((run) => {
+                const score = getCodePulseHealthScore(run);
+                const isActive = run.run_id === selectedRun?.run_id;
+                return (
+                  <button key={run.run_id} onClick={() => setSelectedRunId(run.run_id)} style={{ border: isActive ? `1px solid ${toolMeta.border}` : "1px solid #e5e7eb", background: isActive ? toolMeta.bg : "white", borderRadius: 16, padding: "14px 16px", textAlign: "left", cursor: "pointer" }}>
+                    <div style={{ display: "flex", justifyContent: "space-between", gap: 12, flexWrap: "wrap" }}>
+                      <div style={{ minWidth: 0, flex: 1 }}>
+                        <div style={{ fontSize: 14, fontWeight: 800, color: "#111827", whiteSpace: "normal", overflowWrap: "anywhere", wordBreak: "break-word" }}>{run.display_name || "Project analysis"}</div>
+                        <div style={{ fontSize: 12, color: "#64748b", marginTop: 4, whiteSpace: "normal", overflowWrap: "anywhere", wordBreak: "break-word" }}>{getDevsecopsSourceLabel(run)}</div>
+                      </div>
+                      <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                        <StatusPill status={run.status} />
+                        <span style={{ fontSize: 12, fontWeight: 800, color: toolMeta.color }}>{score ?? "-"} / 100</span>
+                      </div>
+                    </div>
+                    <div style={{ display: "flex", gap: 14, flexWrap: "wrap", marginTop: 10, fontSize: 11, color: "#64748b" }}>
+                      <span>{getDevsecopsSourceKindLabel(run)}</span>
+                      <span>{Number(run?.summary?.scanned_files ?? 0).toLocaleString()} scanned files</span>
+                      <span>{Number(run?.summary?.total_todos ?? 0).toLocaleString()} TODOs</span>
+                      <span>{Number(run?.credits_used ?? 0).toLocaleString()} credits</span>
+                    </div>
+                  </button>
+                );
+              }) : (
+                <div style={{ padding: "42px 12px", textAlign: "center", color: "#94a3b8" }}>Start with a GitHub link, ZIP, or workspace path to build your first CodePulse baseline.</div>
+              )}
+            </div>
+          </div>
+        </Card>
+
+        <Card>
+          <CardHeader title="Selected Analysis" sub={selectedRun?.run_id || "No run selected"} right={selectedRun ? <ActionBtn onClick={() => api.downloadFile(`/devsecops/codepulse/export/${selectedRun.run_id}`, `${selectedRun.run_id}-codepulse.json`)} icon={Download} variant="ghost">Export JSON</ActionBtn> : null} />
+          <div style={{ padding: "0 20px 20px" }}>
+            {selectedRun ? (
+              <>
+                <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))", gap: 12, marginBottom: 14 }}>
+                  {[
+                    ["Health Score", getCodePulseHealthScore(selectedRun) ?? "-"],
+                    ["Grade", selectedRun?.health_breakdown?.grade ?? "-"],
+                    ["Overall Risk", selectedRun?.summary?.overall_risk_level ?? "-"],
+                    ["Duplication", formatPercent(selectedRun?.summary?.duplication?.estimated_duplication_pct)],
+                    ["Scanned Files", Number(selectedRun?.summary?.scanned_files ?? 0).toLocaleString()],
+                    ["Error Files", Number(selectedRun?.summary?.error_files ?? 0).toLocaleString()],
+                  ].map(([label, value]) => (
+                    <div key={label} style={{ borderRadius: 14, background: "#f8fafc", padding: 14 }}>
+                      <div style={{ fontSize: 10, fontWeight: 800, color: "#94a3b8", textTransform: "uppercase", letterSpacing: "0.08em" }}>{label}</div>
+                      <div style={{ fontSize: 24, fontWeight: 800, color: "#111827", fontFamily: "'Sora', sans-serif", marginTop: 8 }}>{value}</div>
+                    </div>
+                  ))}
+                </div>
+
+                <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 280px), 1fr))", gap: 14, marginBottom: 14 }}>
+                  <div style={{ borderRadius: 16, border: "1px solid #e5e7eb", padding: 16, background: "white" }}>
+                    <div style={{ fontSize: 13, fontWeight: 800, color: "#111827", marginBottom: 12 }}>Health breakdown</div>
+                    <div style={{ display: "grid", gap: 10 }}>
+                      {selectedBreakdown.map((item) => (
+                        <div key={item.label}>
+                          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, marginBottom: 6 }}>
+                            <span style={{ fontSize: 12, color: "#475569", fontWeight: 700 }}>{item.label}</span>
+                            <span style={{ fontSize: 12, color: "#111827", fontWeight: 800 }}>{Math.round(item.value)}</span>
+                          </div>
+                          <div style={{ height: 8, borderRadius: 999, background: "#e2e8f0", overflow: "hidden" }}>
+                            <div style={{ width: `${Math.max(0, Math.min(item.value, 100))}%`, height: "100%", background: item.color, borderRadius: 999 }} />
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div style={{ borderRadius: 16, border: "1px solid #e5e7eb", padding: 16, background: "#f8fafc" }}>
+                    <div style={{ fontSize: 13, fontWeight: 800, color: "#111827", marginBottom: 12 }}>Run provenance</div>
+                    <div style={{ display: "grid", gap: 10 }}>
+                      <div>
+                        <div style={{ fontSize: 10, fontWeight: 800, color: "#94a3b8", textTransform: "uppercase", letterSpacing: "0.08em" }}>Source</div>
+                        <div style={{ fontSize: 13, color: "#111827", fontWeight: 700, marginTop: 4, whiteSpace: "normal", overflowWrap: "anywhere", wordBreak: "break-word" }}>{getDevsecopsSourceLabel(selectedRun)}</div>
+                      </div>
+                      <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                        <span style={{ fontSize: 11, fontWeight: 700, padding: "5px 10px", borderRadius: 999, background: "#fff", border: "1px solid #dbeafe", color: "#0369a1" }}>{getDevsecopsSourceKindLabel(selectedRun)}</span>
+                        <span style={{ fontSize: 11, fontWeight: 700, padding: "5px 10px", borderRadius: 999, background: "#fff", border: "1px solid #e5e7eb", color: "#475569" }}>{Number(selectedRun?.credits_used ?? 0).toLocaleString()} credits</span>
+                      </div>
+                      <div>
+                        <div style={{ fontSize: 10, fontWeight: 800, color: "#94a3b8", textTransform: "uppercase", letterSpacing: "0.08em" }}>Updated</div>
+                        <div style={{ marginTop: 4 }}>{renderCompactDateTime(selectedRun?.updated_at || selectedRun?.created_at)}</div>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                <div style={{ marginBottom: 14 }}>
+                  <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 10 }}>
+                    {(selectedRun?.result?.risk_chart_data ?? []).map((item, index) => (
+                      <span key={`${item.label}-${index}`} style={{ fontSize: 11, fontWeight: 700, background: "#f8fafc", border: "1px solid #e5e7eb", color: "#475569", borderRadius: 999, padding: "6px 10px" }}>{item.label} {item.value}</span>
+                    ))}
+                    {(selectedRun?.result?.extension_chart_data ?? []).slice(0, 6).map((item, index) => (
+                      <span key={`${item.label}-${index}`} style={{ fontSize: 11, fontWeight: 700, background: "#eff6ff", border: "1px solid #bfdbfe", color: "#1d4ed8", borderRadius: 999, padding: "6px 10px" }}>{item.label} {item.value}</span>
+                    ))}
+                  </div>
+                  <div style={{ fontSize: 13, fontWeight: 800, color: "#111827", marginBottom: 10 }}>Top risky files</div>
+                  <div style={{ display: "grid", gap: 8 }}>
+                    {selectedRiskFiles.map((file, index) => (
+                      <div key={`${file.path}-${index}`} style={{ borderRadius: 12, border: "1px solid #e5e7eb", padding: "12px 14px", background: "#f8fafc" }}>
+                        <div style={{ display: "flex", justifyContent: "space-between", gap: 12, flexWrap: "wrap" }}>
+                          <div style={{ minWidth: 0, flex: 1 }}>
+                            <div style={{ fontSize: 12, fontWeight: 800, color: "#111827", whiteSpace: "normal", overflowWrap: "anywhere", wordBreak: "break-word" }}>{file.path}</div>
+                            <div style={{ fontSize: 11, color: "#64748b", marginTop: 4 }}>{file.function_count} functions • {file.class_count} classes • {file.todo_count} TODOs • {file.total_lines} lines</div>
+                          </div>
+                          <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                            <span style={{ fontSize: 11, fontWeight: 700, padding: "4px 8px", borderRadius: 999, background: "#eef2ff", color: "#4338ca" }}>Risk {Math.round(Number(file.risk_score ?? 0))}</span>
+                            <span style={{ fontSize: 11, fontWeight: 700, padding: "4px 8px", borderRadius: 999, background: "#fff7ed", color: "#c2410c" }}>Complexity {file.complexity_score}</span>
+                          </div>
+                        </div>
+                      </div>
+                    ))}
+                    {!selectedRun?.result?.risk_files?.length ? <div style={{ color: "#94a3b8", fontSize: 12 }}>Risk files will appear after a completed run.</div> : null}
+                  </div>
+                </div>
+
+                <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: 12 }}>
+                  <div style={{ borderRadius: 14, border: "1px solid #e5e7eb", padding: 14, background: "white" }}>
+                    <div style={{ fontSize: 12, fontWeight: 800, color: "#111827" }}>Largest file</div>
+                    <div style={{ fontSize: 12, color: "#64748b", marginTop: 8, whiteSpace: "normal", overflowWrap: "anywhere", wordBreak: "break-word" }}>{selectedRun?.summary?.largest_file?.path || "Not available"}</div>
+                    {selectedRun?.summary?.largest_file ? <div style={{ fontSize: 11, color: "#475569", marginTop: 6 }}>{selectedRun.summary.largest_file.total_lines} lines • {selectedRun.summary.largest_file.function_count} functions</div> : null}
+                  </div>
+                  <div style={{ borderRadius: 14, border: "1px solid #e5e7eb", padding: 14, background: "white" }}>
+                    <div style={{ fontSize: 12, fontWeight: 800, color: "#111827" }}>Most complex file</div>
+                    <div style={{ fontSize: 12, color: "#64748b", marginTop: 8, whiteSpace: "normal", overflowWrap: "anywhere", wordBreak: "break-word" }}>{selectedRun?.summary?.most_complex_file?.path || "Not available"}</div>
+                    {selectedRun?.summary?.most_complex_file ? <div style={{ fontSize: 11, color: "#475569", marginTop: 6 }}>Complexity {selectedRun.summary.most_complex_file.complexity_score} • Risk {Math.round(Number(selectedRun.summary.most_complex_file.risk_score ?? 0))}</div> : null}
+                  </div>
+                </div>
+              </>
+            ) : <div style={{ color: "#94a3b8", padding: "34px 8px" }}>Choose a run from the history list to inspect CodePulse output.</div>}
+          </div>
+        </Card>
+      </div>
+
+      <div style={{ ...dashboardSplitGridStyle, marginBottom: 18 }}>
+        <Card>
+          <CardHeader
+            title="File Explorer"
+            sub={selectedRun ? `${allScannedFiles.length.toLocaleString()} files in the selected run` : "Choose a run to inspect individual files"}
+            right={<span style={{ fontSize: 11, color: "#94a3b8" }}>{filteredScannedFiles.length} visible</span>}
+          />
+          <div style={{ padding: "0 20px 20px" }}>
+            <input
+              value={fileQuery}
+              onChange={(event) => setFileQuery(event.target.value)}
+              placeholder="Search by file path, extension, or risk"
+              style={{ ...inputStyle, background: "white", marginBottom: 14 }}
+            />
+            <div style={{ display: "grid", gap: 8, maxHeight: 520, overflowY: "auto", paddingRight: 4 }}>
+              {filteredScannedFiles.length ? filteredScannedFiles.slice(0, 120).map((file, index) => {
+                const active = selectedFile?.path === file.path;
+                return (
+                  <button
+                    key={`${file.path}-${index}`}
+                    onClick={() => setSelectedFilePath(file.path)}
+                    style={{
+                      borderRadius: 14,
+                      border: active ? "1px solid #38bdf8" : "1px solid #e5e7eb",
+                      background: active ? "#ecfeff" : "white",
+                      padding: "12px 14px",
+                      textAlign: "left",
+                      cursor: "pointer",
+                    }}
+                  >
+                    <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12 }}>
+                      <div style={{ minWidth: 0, flex: 1 }}>
+                        <div style={{ fontSize: 12, fontWeight: 800, color: "#111827", whiteSpace: "normal", overflowWrap: "anywhere", wordBreak: "break-word" }}>{file.path}</div>
+                        <div style={{ fontSize: 11, color: "#64748b", marginTop: 4 }}>{file.extension || "unknown"} • {file.total_lines} lines • {file.function_count} functions</div>
+                      </div>
+                      <div style={{ display: "grid", gap: 6, justifyItems: "end" }}>
+                        <span style={{ fontSize: 10, fontWeight: 800, padding: "3px 8px", borderRadius: 999, background: "#eef2ff", color: "#4338ca" }}>{file.risk_level || "LOW"}</span>
+                        <span style={{ fontSize: 10, fontWeight: 800, color: "#0891b2" }}>Risk {Math.round(Number(file.risk_score ?? 0))}</span>
+                      </div>
+                    </div>
+                  </button>
+                );
+              }) : (
+                <div style={{ padding: "36px 12px", textAlign: "center", color: "#94a3b8" }}>No file metrics match this filter yet.</div>
+              )}
+            </div>
+          </div>
+        </Card>
+
+        <Card>
+          <CardHeader
+            title="Selected File Assessment"
+            sub={selectedFile?.path || "Choose a file from the explorer"}
+            right={selectedFile ? <span style={{ fontSize: 11, color: "#0891b2", fontWeight: 800 }}>Risk {Math.round(Number(selectedFile?.risk_score ?? 0))}</span> : null}
+          />
+          <div style={{ padding: "0 20px 20px" }}>
+            {selectedFile ? (
+              <>
+                <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(130px, 1fr))", gap: 12, marginBottom: 14 }}>
+                  {[
+                    ["Risk Level", selectedFile.risk_level || "-"],
+                    ["Complexity", selectedFile.complexity_score ?? "-"],
+                    ["Functions", selectedFile.function_count ?? 0],
+                    ["Classes", selectedFile.class_count ?? 0],
+                    ["TODOs", selectedFile.todo_count ?? 0],
+                    ["FIXMEs", selectedFile.fixme_count ?? 0],
+                    ["Imports", selectedFile.import_count ?? 0],
+                    ["Size", `${Math.round(Number(selectedFile.size_bytes ?? 0) / 1024)} KB`],
+                  ].map(([label, value]) => (
+                    <div key={label} style={{ borderRadius: 14, background: "#f8fafc", padding: 14 }}>
+                      <div style={{ fontSize: 10, fontWeight: 800, color: "#94a3b8", textTransform: "uppercase", letterSpacing: "0.08em" }}>{label}</div>
+                      <div style={{ fontSize: 20, fontWeight: 800, color: "#111827", marginTop: 8, fontFamily: "'Sora', sans-serif" }}>{value}</div>
+                    </div>
+                  ))}
+                </div>
+                <div style={{ display: "grid", gap: 12 }}>
+                  <div style={{ borderRadius: 16, border: "1px solid #e5e7eb", padding: 16, background: "white" }}>
+                    <div style={{ fontSize: 13, fontWeight: 800, color: "#111827", marginBottom: 10 }}>Coverage and maintainability</div>
+                    <div style={{ display: "grid", gap: 8 }}>
+                      {[
+                        ["Code lines", selectedFile.code_lines],
+                        ["Comment lines", selectedFile.comment_lines],
+                        ["Blank lines", selectedFile.blank_lines],
+                        ["Max line length", selectedFile.max_line_length],
+                        ["Average line length", Math.round(Number(selectedFile.avg_line_length ?? 0))],
+                      ].map(([label, value]) => (
+                        <div key={label} style={{ display: "flex", justifyContent: "space-between", gap: 12, fontSize: 12, color: "#475569" }}>
+                          <span>{label}</span>
+                          <strong style={{ color: "#111827" }}>{value ?? "-"}</strong>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                  <div style={{ borderRadius: 16, border: "1px solid #e5e7eb", padding: 16, background: "#f8fafc" }}>
+                    <div style={{ fontSize: 13, fontWeight: 800, color: "#111827", marginBottom: 10 }}>Developer guidance</div>
+                    <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 10 }}>
+                      {selectedFile.has_todos ? <span style={{ fontSize: 11, fontWeight: 700, padding: "5px 10px", borderRadius: 999, background: "#fffbeb", color: "#b45309", border: "1px solid #fde68a" }}>{selectedFile.todo_count} TODO markers</span> : null}
+                      {selectedFile.has_fixmes ? <span style={{ fontSize: 11, fontWeight: 700, padding: "5px 10px", borderRadius: 999, background: "#fef2f2", color: "#b91c1c", border: "1px solid #fecaca" }}>{selectedFile.fixme_count} FIXME markers</span> : null}
+                      {!selectedFile.has_todos && !selectedFile.has_fixmes ? <span style={{ fontSize: 11, fontWeight: 700, padding: "5px 10px", borderRadius: 999, background: "#ecfdf5", color: "#15803d", border: "1px solid #bbf7d0" }}>No TODO or FIXME debt</span> : null}
+                    </div>
+                    <div style={{ fontSize: 12, color: "#64748b", lineHeight: 1.7 }}>
+                      {selectedFile.error
+                        ? `This file had parser issues during the scan: ${selectedFile.error}`
+                        : `This file contributes ${selectedFile.total_lines} lines to the codebase with ${selectedFile.complexity_score} complexity signals. Use this view to validate whether the risk score is driven by size, branching, or maintenance debt.`}
+                    </div>
+                  </div>
+                </div>
+              </>
+            ) : (
+              <div style={{ padding: "36px 8px", color: "#94a3b8" }}>Choose a file to inspect line-level quality signals, debt markers, and risk contributors.</div>
+            )}
+          </div>
+        </Card>
+      </div>
+
+    </motion.div>
+  );
+}
+
+function SupplyLensPage({ creditsData, onRefreshCredits }) {
+  const [history, setHistory] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState("");
+  const [query, setQuery] = useState("");
+  const [selectedRunId, setSelectedRunId] = useState("");
+  const [componentQuery, setComponentQuery] = useState("");
+  const [manifestQuery, setManifestQuery] = useState("");
+  const [selectedComponentRef, setSelectedComponentRef] = useState("");
+  const [creditSource, setCreditSource] = useState("personal");
+  const [teamId, setTeamId] = useState(localStorage.getItem("bugaudit:active-team-id") || "");
+  const [sourceMode, setSourceMode] = useState("github");
+  const [uploadFile, setUploadFile] = useState(null);
+  const [folderFiles, setFolderFiles] = useState([]);
+  const [uploadProgress, setUploadProgress] = useState(0);
+  const [form, setForm] = useState({
+    repo_url: "",
+    source_label: "",
+    detect_ecosystems: "",
+    include_dev_dependencies: false,
+    include_license_info: true,
+    use_cache: true,
+  });
+  const fileInputRef = useRef(null);
+  const folderInputRef = useRef(null);
+
+  const toolMeta = DEVSECOPS_TOOL_META.supplylens;
+  const totalCredits = Number(creditsData?.scan_credits ?? creditsData?.credits ?? 0);
+  const personalCredits = getToolWalletBalance(creditsData, toolMeta.creditBucket, totalCredits);
+  const teamWallets = Array.isArray(creditsData?.team_wallets) ? creditsData.team_wallets : [];
+  const activeTeamWallet = teamWallets.find((wallet) => wallet.team_id === teamId) || teamWallets[0] || null;
+  const availableCredits = creditSource === "team"
+    ? Number(activeTeamWallet?.remaining?.[toolMeta.creditBucket] ?? 0)
+    : Number(personalCredits ?? 0);
+  const latestRun = history[0] || null;
+  const selectedRun = history.find((run) => run.run_id === selectedRunId) || latestRun;
+  const filteredHistory = history.filter((run) => getDevsecopsRunSearchText(run).includes(query.trim().toLowerCase()));
+  const totalComponents = history.reduce((sum, run) => sum + getSupplyLensComponentCount(run), 0);
+  const creditsSpent = history.reduce((sum, run) => sum + Number(run?.credits_used ?? 0), 0);
+  const selectedWarnings = Array.isArray(selectedRun?.result?.warnings) ? selectedRun.result.warnings : [];
+  const selectedComponents = Array.isArray(selectedRun?.result?.components) ? selectedRun.result.components.slice(0, 10) : [];
+  const selectedManifests = Array.isArray(selectedRun?.result?.manifests_parsed) ? selectedRun.result.manifests_parsed.slice(0, 8) : [];
+  const allComponents = Array.isArray(selectedRun?.result?.components) ? selectedRun.result.components : [];
+  
+  const allManifests = Array.isArray(selectedRun?.result?.manifests_parsed) ? selectedRun.result.manifests_parsed : [];
+const filteredComponents = allComponents.filter((component) =>
+  `${component?.name || ""} ${component?.version || ""} ${component?.ecosystem || ""} ${component?.source_file || ""} ${component?.purl || ""}`
+    .toLowerCase()
+    .includes(componentQuery.trim().toLowerCase())
+);
+const filteredManifests = allManifests.filter((manifest) =>
+  `${manifest?.manifest_file || ""} ${manifest?.ecosystem || ""}`.toLowerCase().includes(manifestQuery.trim().toLowerCase())
+);
+  const selectedComponent = filteredComponents.find((component) => component.bom_ref === selectedComponentRef)
+    || allComponents.find((component) => component.bom_ref === selectedComponentRef)
+    || filteredComponents[0]
+    || allComponents[0]
+    || null;
+  const ecosystemSeries = history.slice(0, 8).reverse().map((run) => getSupplyLensComponentCount(run));
+  const selectedLicenseSegments = (selectedRun?.result?.license_chart_data ?? []).slice(0, 5).map((item, index) => ({
+    label: item.label,
+    value: Number(item.value ?? 0),
+    color: ["#f97316", "#fb923c", "#f59e0b", "#facc15", "#fdba74"][index % 5],
+  }));
+  const selectedScopeSegments = (selectedRun?.result?.scope_chart_data ?? []).slice(0, 4).map((item, index) => ({
+    label: item.label,
+    value: Number(item.value ?? 0),
+    color: ["#0ea5e9", "#22c55e", "#6366f1", "#ef4444"][index % 4],
+  }));
+  const detectedEcoList = Array.isArray(selectedRun?.result?.ecosystems_detected) ? selectedRun.result.ecosystems_detected : [];
+  const canSubmit = sourceMode === "zip"
+    ? Boolean(uploadFile)
+    : sourceMode === "github"
+      ? Boolean(form.repo_url.trim())
+      : folderFiles.length > 0;
+  const selectedFolderLabel = folderFiles[0]?.webkitRelativePath
+    ? folderFiles[0].webkitRelativePath.split("/")[0]
+    : "";
+  const estimatedCost = Math.max(
+    16 +
+      (form.include_dev_dependencies ? 8 : 0) +
+      Math.min(parseCommaSeparatedList(form.detect_ecosystems).length, 4) * 3 +
+      (form.include_license_info ? 4 : 0),
+    16,
+  );
+
+  const fetchHistory = useCallback(async () => {
+    setLoading(true);
+    try {
+      const res = await api.get("/devsecops/supplylens/history");
+      const runs = Array.isArray(res?.runs) ? res.runs : [];
+      setHistory(runs);
+      setSelectedRunId((current) => current || runs[0]?.run_id || "");
+      setError("");
+    } catch (err) {
+      setError(err.message || "Could not load SupplyLens history");
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    fetchHistory();
+  }, [fetchHistory]);
+
+  useEffect(() => {
+    if (!selectedRunId && history[0]?.run_id) {
+      setSelectedRunId(history[0].run_id);
+    }
+  }, [history, selectedRunId]);
+
+  useEffect(() => {
+    if (selectedComponent?.bom_ref && selectedComponent.bom_ref !== selectedComponentRef) {
+      setSelectedComponentRef(selectedComponent.bom_ref);
+    }
+  }, [selectedComponent?.bom_ref, selectedComponentRef]);
+
+  useEffect(() => {
+    if (creditSource === "team" && !teamWallets.length) {
+      setCreditSource("personal");
+    }
+    if (!teamId && teamWallets[0]?.team_id) {
+      setTeamId(teamWallets[0].team_id);
+    }
+  }, [creditSource, teamId, teamWallets]);
+
+  const runSupplyLens = async () => {
+    setSubmitting(true);
+    setError("");
+    setUploadProgress(0);
+    try {
+      const common = {
+        detect_ecosystems: parseCommaSeparatedList(form.detect_ecosystems),
+        include_dev_dependencies: Boolean(form.include_dev_dependencies),
+        include_license_info: Boolean(form.include_license_info),
+        output_format: "json",
+        use_cache: Boolean(form.use_cache),
+        credit_source: creditSource,
+        team_id: creditSource === "team" ? teamId || null : null,
+      };
+      let data;
+      if (sourceMode === "zip") {
+        if (!uploadFile) throw new Error("Choose a ZIP file to generate an SBOM");
+        data = await api.uploadDevsecopsZip("/devsecops/supplylens/upload", uploadFile, setUploadProgress, {
+          source_label: form.source_label.trim() || uploadFile.name,
+          detect_ecosystems: common.detect_ecosystems.join(","),
+          include_dev_dependencies: String(common.include_dev_dependencies),
+          include_license_info: String(common.include_license_info),
+          output_format: common.output_format,
+          use_cache: String(common.use_cache),
+          credit_source: common.credit_source,
+          team_id: common.team_id || "",
+        });
+      } else if (sourceMode === "path") {
+        if (!folderFiles.length) throw new Error("Choose a local folder to generate an SBOM");
+        data = await api.uploadDevsecopsFolder("/devsecops/supplylens/folder", folderFiles, setUploadProgress, {
+          source_label: form.source_label.trim() || selectedFolderLabel || "Local Folder",
+          detect_ecosystems: common.detect_ecosystems.join(","),
+          include_dev_dependencies: String(common.include_dev_dependencies),
+          include_license_info: String(common.include_license_info),
+          output_format: common.output_format,
+          use_cache: String(common.use_cache),
+          credit_source: common.credit_source,
+          team_id: common.team_id || "",
+        });
+      } else {
+        const payload = {
+          ...common,
+          source_type: sourceMode,
+          source_label: form.source_label.trim() || null,
+          repo_url: sourceMode === "github" ? form.repo_url.trim() : null,
+          project_path: null,
+        };
+        data = await api.post("/devsecops/supplylens/run", payload);
+      }
+      setHistory((current) => [data, ...current.filter((run) => run.run_id !== data.run_id)]);
+      setSelectedRunId(data.run_id);
+      if (sourceMode === "zip") {
+        setUploadFile(null);
+        setUploadProgress(100);
+        if (fileInputRef.current) fileInputRef.current.value = "";
+      } else if (sourceMode === "path") {
+        setFolderFiles([]);
+        setUploadProgress(100);
+        if (folderInputRef.current) folderInputRef.current.value = "";
+      }
+      await onRefreshCredits?.();
+    } catch (err) {
+      setError(err.message || "SupplyLens run failed");
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  return (
+    <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }}>
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 340px), 1fr))", gap: 18, marginBottom: 18 }}>
+        <div style={{ borderRadius: 24, padding: 24, color: "white", background: "linear-gradient(135deg, #7c2d12 0%, #ea580c 45%, #f59e0b 100%)", boxShadow: "0 22px 60px rgba(234,88,12,0.22)" }}>
+          <div style={{ display: "flex", justifyContent: "space-between", gap: 18, flexWrap: "wrap", marginBottom: 20 }}>
+            <div style={{ minWidth: 0, flex: 1 }}>
+              <div style={{ display: "inline-flex", alignItems: "center", gap: 8, padding: "6px 12px", borderRadius: 999, background: "rgba(255,255,255,0.12)", border: "1px solid rgba(255,255,255,0.2)", fontSize: 11, fontWeight: 800, letterSpacing: "0.08em", textTransform: "uppercase" }}>
+                <Package size={14} />
+                SupplyLens Workspace
+              </div>
+              <div style={{ fontSize: 30, fontWeight: 800, marginTop: 16, fontFamily: "'Sora', sans-serif", lineHeight: 1.1 }}>Build CycloneDX intelligence from repos, ZIPs, or live project folders.</div>
+              <div style={{ fontSize: 14, color: "rgba(255,255,255,0.82)", marginTop: 12, lineHeight: 1.7, maxWidth: 720 }}>
+                Generate dense SBOM output with ecosystem, scope, license, manifest, warning, and component views. SupplyLens now accepts the same practical source options as the rest of the platform.
+              </div>
+            </div>
+            <div style={{ minWidth: 240, display: "grid", gap: 10 }}>
+              <div style={{ borderRadius: 18, padding: 16, background: "rgba(255,255,255,0.12)", border: "1px solid rgba(255,255,255,0.18)" }}>
+                <div style={{ fontSize: 11, letterSpacing: "0.08em", textTransform: "uppercase", color: "rgba(255,255,255,0.68)", fontWeight: 800 }}>Stored Components</div>
+                <div style={{ fontSize: 34, fontWeight: 800, marginTop: 8, fontFamily: "'Sora', sans-serif" }}>{totalComponents.toLocaleString()}</div>
+                <div style={{ marginTop: 10 }}>{ecosystemSeries.length > 1 ? <Sparkline data={ecosystemSeries} color="#fff7ed" width={140} height={42} /> : <div style={{ fontSize: 12, color: "rgba(255,255,255,0.74)" }}>Component growth will show here.</div>}</div>
+              </div>
+              <div style={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: 10 }}>
+                <div style={{ borderRadius: 18, padding: 16, background: "rgba(255,255,255,0.1)", border: "1px solid rgba(255,255,255,0.16)" }}>
+                  <div style={{ fontSize: 11, textTransform: "uppercase", letterSpacing: "0.08em", color: "rgba(255,255,255,0.68)", fontWeight: 800 }}>Pinned Ratio</div>
+                  <div style={{ fontSize: 24, fontWeight: 800, marginTop: 8 }}>{selectedRun ? `${getSupplyLensPinningRatio(selectedRun)}%` : "-"}</div>
+                  <div style={{ fontSize: 12, color: "rgba(255,255,255,0.74)", marginTop: 4 }}>Selected run</div>
+                </div>
+                <div style={{ borderRadius: 18, padding: 16, background: "rgba(255,255,255,0.1)", border: "1px solid rgba(255,255,255,0.16)" }}>
+                  <div style={{ fontSize: 11, textTransform: "uppercase", letterSpacing: "0.08em", color: "rgba(255,255,255,0.68)", fontWeight: 800 }}>Wallet</div>
+                  <div style={{ fontSize: 24, fontWeight: 800, marginTop: 8 }}>{availableCredits.toLocaleString()}</div>
+                  <div style={{ fontSize: 12, color: "rgba(255,255,255,0.74)", marginTop: 4 }}>{creditSource === "team" ? "Team credits" : "Personal credits"}</div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(160px, 1fr))", gap: 12 }}>
+            {[
+              { label: "SBOM Runs", value: history.length, sub: "Tracked generations" },
+              { label: "Credits Spent", value: creditsSpent.toLocaleString(), sub: "SupplyLens wallet burn" },
+              { label: "Detected Ecosystems", value: detectedEcoList.length || "-", sub: "In selected SBOM" },
+              { label: "Warnings", value: selectedWarnings.length, sub: "Manifest parsing cautions" },
+            ].map((item) => (
+              <div key={item.label} style={{ borderRadius: 18, padding: 16, background: "rgba(255,255,255,0.1)", border: "1px solid rgba(255,255,255,0.14)" }}>
+                <div style={{ fontSize: 11, textTransform: "uppercase", letterSpacing: "0.08em", color: "rgba(255,255,255,0.7)", fontWeight: 800 }}>{item.label}</div>
+                <div style={{ fontSize: 24, fontWeight: 800, marginTop: 8 }}>{item.value}</div>
+                <div style={{ fontSize: 12, color: "rgba(255,255,255,0.74)", marginTop: 4 }}>{item.sub}</div>
+              </div>
+            ))}
+          </div>
+        </div>
+
+        <Card style={{ borderRadius: 24 }}>
+          <div style={{ padding: 22 }}>
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, flexWrap: "wrap", marginBottom: 14 }}>
+              <div>
+                <div style={{ fontSize: 22, fontWeight: 800, color: "#111827", fontFamily: "'Sora', sans-serif" }}>New SupplyLens Run</div>
+                <div style={{ fontSize: 12, color: "#64748b", marginTop: 4 }}>Upload code, connect a repo, or point at a local folder to generate an SBOM.</div>
+              </div>
+              <div style={{ fontSize: 12, fontWeight: 800, color: toolMeta.color, background: toolMeta.bg, border: `1px solid ${toolMeta.border}`, borderRadius: 999, padding: "8px 12px" }}>
+                ~{estimatedCost} credits estimated
+              </div>
+            </div>
+
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(110px, 1fr))", gap: 10, marginBottom: 14 }}>
+              {[
+                { id: "github", label: "GitHub", icon: Link, hint: "Paste repo URL" },
+                { id: "zip", label: "ZIP Upload", icon: Upload, hint: "Send packaged source" },
+                { id: "path", label: "Local Folder", icon: FolderOpen, hint: "Pick from this system" },
+              ].map((mode) => {
+                const Icon = mode.icon;
+                const active = sourceMode === mode.id;
+                return (
+                  <button
+                    key={mode.id}
+                    onClick={() => setSourceMode(mode.id)}
+                    style={{
+                      borderRadius: 16,
+                      border: active ? `1px solid ${toolMeta.border}` : "1px solid #e5e7eb",
+                      background: active ? toolMeta.bg : "#fff",
+                      padding: "14px 12px",
+                      textAlign: "left",
+                      cursor: "pointer",
+                    }}
+                  >
+                    <div style={{ width: 36, height: 36, borderRadius: 12, background: active ? "#fff" : "#f8fafc", display: "flex", alignItems: "center", justifyContent: "center", marginBottom: 10 }}>
+                      <Icon size={16} color={active ? toolMeta.color : "#64748b"} />
+                    </div>
+                    <div style={{ fontSize: 13, fontWeight: 800, color: "#111827" }}>{mode.label}</div>
+                    <div style={{ fontSize: 11, color: "#64748b", marginTop: 4 }}>{mode.hint}</div>
+                  </button>
+                );
+              })}
+            </div>
+
+            <div style={{ display: "grid", gap: 10 }}>
+              {sourceMode === "github" ? (
+                <input value={form.repo_url} onChange={(event) => setForm((current) => ({ ...current, repo_url: event.target.value }))} placeholder="https://github.com/org/repo" style={{ ...inputStyle, background: "white" }} />
+              ) : null}
+
+              {sourceMode === "path" ? (
+                <div style={{ border: "1px dashed #fed7aa", background: "#fff7ed", borderRadius: 16, padding: 14 }}>
+                  <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, flexWrap: "wrap" }}>
+                    <div>
+                      <div style={{ fontSize: 13, fontWeight: 800, color: "#0f172a" }}>{selectedFolderLabel || "Choose a local folder"}</div>
+                      <div style={{ fontSize: 11, color: "#64748b", marginTop: 4 }}>
+                        Pick a folder from your system and SupplyLens will upload the contents for SBOM generation.
+                      </div>
+                    </div>
+                    <ActionBtn onClick={() => folderInputRef.current?.click()} icon={FolderOpen} variant="ghost">
+                      {folderFiles.length ? "Replace Folder" : "Select Folder"}
+                    </ActionBtn>
+                  </div>
+                  <input
+                    ref={folderInputRef}
+                    type="file"
+                    multiple
+                    style={{ display: "none" }}
+                    {...{ webkitdirectory: "", directory: "" }}
+                    onChange={(event) => {
+                      const files = Array.from(event.target.files || []);
+                      setFolderFiles(files);
+                      const label = files[0]?.webkitRelativePath?.split("/")[0] || "";
+                      setForm((current) => ({ ...current, source_label: label || current.source_label }));
+                    }}
+                  />
+                  {folderFiles.length ? (
+                    <div style={{ display: "flex", gap: 12, flexWrap: "wrap", marginTop: 12, fontSize: 11, color: "#64748b" }}>
+                      <span>{folderFiles.length.toLocaleString()} files selected</span>
+                      <span>Folder picker replaces manual path entry</span>
+                    </div>
+                  ) : null}
+                </div>
+              ) : null}
+
+              {sourceMode === "zip" ? (
+                <div style={{ border: "1px dashed #fed7aa", background: "#fff7ed", borderRadius: 16, padding: 14 }}>
+                  <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, flexWrap: "wrap" }}>
+                    <div>
+                      <div style={{ fontSize: 13, fontWeight: 800, color: "#0f172a" }}>{uploadFile ? uploadFile.name : "Choose a ZIP archive"}</div>
+                      <div style={{ fontSize: 11, color: "#64748b", marginTop: 4 }}>Upload a packaged repo to scan manifests and produce CycloneDX output.</div>
+                    </div>
+                    <ActionBtn onClick={() => fileInputRef.current?.click()} icon={Upload} variant="ghost">{uploadFile ? "Replace ZIP" : "Select ZIP"}</ActionBtn>
+                  </div>
+                  <input
+                    ref={fileInputRef}
+                    type="file"
+                    accept=".zip"
+                    style={{ display: "none" }}
+                    onChange={(event) => {
+                      const file = event.target.files?.[0] || null;
+                      setUploadFile(file);
+                      setForm((current) => ({ ...current, source_label: file?.name || current.source_label }));
+                    }}
+                  />
+                  {uploadProgress > 0 ? (
+                    <div style={{ marginTop: 12 }}>
+                      <div style={{ height: 8, borderRadius: 999, background: "#ffedd5", overflow: "hidden" }}>
+                        <div style={{ width: `${uploadProgress}%`, height: "100%", background: "linear-gradient(90deg, #f97316, #f59e0b)" }} />
+                      </div>
+                      <div style={{ fontSize: 11, color: "#64748b", marginTop: 6 }}>{uploadProgress}% uploaded</div>
+                    </div>
+                  ) : null}
+                </div>
+              ) : null}
+
+              <input value={form.source_label} onChange={(event) => setForm((current) => ({ ...current, source_label: event.target.value }))} placeholder="Optional project label for the generated SBOM" style={{ ...inputStyle, background: "white" }} />
+              <div>
+                <div style={{ fontSize: 11, fontWeight: 800, color: "#334155", marginBottom: 6 }}>Ecosystems to prioritize</div>
+                <input value={form.detect_ecosystems} onChange={(event) => setForm((current) => ({ ...current, detect_ecosystems: event.target.value }))} placeholder="python,node,go,rust" style={{ ...inputStyle, background: "white" }} />
+                <div style={{ fontSize: 11, color: "#94a3b8", marginTop: 6 }}>Optional. Leave blank to auto-detect manifests and package ecosystems.</div>
+              </div>
+
+              <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                {["python,node", "node", "python", "go", "rust"].map((preset) => (
+                  <button key={preset} onClick={() => setForm((current) => ({ ...current, detect_ecosystems: preset }))} style={{ borderRadius: 999, border: "1px solid #e5e7eb", background: "#fff", color: "#475569", fontSize: 11, fontWeight: 700, padding: "7px 11px", cursor: "pointer" }}>
+                    {preset}
+                  </button>
+                ))}
+              </div>
+
+              <div style={{ display: "flex", gap: 12, flexWrap: "wrap", alignItems: "center" }}>
+                <label style={{ display: "inline-flex", alignItems: "center", gap: 8, fontSize: 12, color: "#475569", fontWeight: 700 }}>
+                  <input type="checkbox" checked={form.include_dev_dependencies} onChange={(event) => setForm((current) => ({ ...current, include_dev_dependencies: event.target.checked }))} />
+                  Include dev dependencies
+                </label>
+                <label style={{ display: "inline-flex", alignItems: "center", gap: 8, fontSize: 12, color: "#475569", fontWeight: 700 }}>
+                  <input type="checkbox" checked={form.include_license_info} onChange={(event) => setForm((current) => ({ ...current, include_license_info: event.target.checked }))} />
+                  Include license metadata
+                </label>
+                <label style={{ display: "inline-flex", alignItems: "center", gap: 8, fontSize: 12, color: "#475569", fontWeight: 700 }}>
+                  <input type="checkbox" checked={form.use_cache} onChange={(event) => setForm((current) => ({ ...current, use_cache: event.target.checked }))} />
+                  Reuse cache
+                </label>
+              </div>
+
+              <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                <button onClick={() => setCreditSource("personal")} style={{ border: creditSource === "personal" ? "1px solid #111827" : "1px solid #e5e7eb", background: creditSource === "personal" ? "#111827" : "white", color: creditSource === "personal" ? "white" : "#475569", borderRadius: 12, padding: "10px 12px", fontWeight: 800, cursor: "pointer" }}>Personal</button>
+                <button onClick={() => teamWallets.length && setCreditSource("team")} disabled={!teamWallets.length} style={{ border: creditSource === "team" ? `1px solid ${toolMeta.color}` : "1px solid #e5e7eb", background: creditSource === "team" ? toolMeta.bg : "white", color: creditSource === "team" ? toolMeta.color : "#475569", borderRadius: 12, padding: "10px 12px", fontWeight: 800, cursor: teamWallets.length ? "pointer" : "not-allowed", opacity: teamWallets.length ? 1 : 0.55 }}>Team</button>
+              </div>
+
+              {creditSource === "team" && teamWallets.length ? (
+                <DropdownComponent
+                  title="Charge team wallet"
+                  options={teamWallets.map((wallet) => ({
+                    id: wallet.team_id,
+                    label: wallet.team_name,
+                    description: `${wallet.role} • ${Number(wallet.remaining?.[toolMeta.creditBucket] ?? 0).toLocaleString()} credits available`,
+                    badge: String(wallet.role || "").toUpperCase(),
+                  }))}
+                  value={teamId}
+                  placeholder="Select team wallet"
+                  currentSelectionLabel="Team workspace"
+                  onSelect={(option) => {
+                    const nextTeamId = String(option.id);
+                    setTeamId(nextTeamId);
+                    localStorage.setItem("bugaudit:active-team-id", nextTeamId);
+                  }}
+                />
+              ) : null}
+
+              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, flexWrap: "wrap" }}>
+                <div style={{ fontSize: 12, color: "#64748b" }}>{availableCredits.toLocaleString()} {toolMeta.creditLabel.toLowerCase()} available in the selected wallet.</div>
+                <div style={{ display: "flex", gap: 8 }}>
+                  <ActionBtn onClick={fetchHistory} icon={RefreshCw} variant="ghost">Refresh</ActionBtn>
+                  <ActionBtn onClick={runSupplyLens} icon={Play} disabled={submitting || !canSubmit}>{submitting ? "Generating..." : "Generate SBOM"}</ActionBtn>
+                </div>
+              </div>
+
+              {error ? <div style={{ color: "#b91c1c", background: "#fef2f2", border: "1px solid #fecaca", borderRadius: 12, padding: 12, fontSize: 12 }}>{error}</div> : null}
+            </div>
+          </div>
+        </Card>
+      </div>
+
+      <div style={{ ...dashboardStatGridStyle, marginBottom: 18 }}>
+        <StatCard label="Runs" value={loading ? null : history.length} loading={loading} icon={Package} color={toolMeta.color} sub="Saved SBOM generations" />
+        <StatCard label="Components" value={loading ? null : totalComponents.toLocaleString()} loading={loading} icon={Layers} color="#2563eb" sub="Across stored manifests" sparkData={ecosystemSeries.length > 1 ? ecosystemSeries : undefined} />
+        <StatCard label="Credits Spent" value={loading ? null : creditsSpent.toLocaleString()} loading={loading} icon={ZapIcon} color="#d97706" sub="SupplyLens wallet usage" />
+        <StatCard label="Pinned Ratio" value={loading ? null : selectedRun ? `${getSupplyLensPinningRatio(selectedRun)}%` : "-"} loading={loading} icon={Target} color="#16a34a" sub="Selected SBOM result" />
+      </div>
+
+      <div style={{ ...dashboardSplitGridStyle, marginBottom: 18 }}>
+        <Card>
+          <CardHeader title="SupplyLens History" sub="Stored CycloneDX SBOM generations" right={<span style={{ fontSize: 11, color: "#94a3b8" }}>{filteredHistory.length} visible</span>} />
+          <div style={{ padding: "0 20px 18px" }}>
+            <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search by project, source type, ecosystem, or run id" style={{ ...inputStyle, background: "white", marginBottom: 14 }} />
+            <div style={{ display: "grid", gap: 10 }}>
+              {filteredHistory.length ? filteredHistory.map((run) => {
+                const isActive = run.run_id === selectedRun?.run_id;
+                return (
+                  <button key={run.run_id} onClick={() => setSelectedRunId(run.run_id)} style={{ border: isActive ? `1px solid ${toolMeta.border}` : "1px solid #e5e7eb", background: isActive ? toolMeta.bg : "white", borderRadius: 16, padding: "14px 16px", textAlign: "left", cursor: "pointer" }}>
+                    <div style={{ display: "flex", justifyContent: "space-between", gap: 12, flexWrap: "wrap" }}>
+                      <div style={{ minWidth: 0, flex: 1 }}>
+                        <div style={{ fontSize: 14, fontWeight: 800, color: "#111827", whiteSpace: "normal", overflowWrap: "anywhere", wordBreak: "break-word" }}>{run.display_name || "SBOM generation"}</div>
+                        <div style={{ fontSize: 12, color: "#64748b", marginTop: 4, whiteSpace: "normal", overflowWrap: "anywhere", wordBreak: "break-word" }}>{getDevsecopsSourceLabel(run)}</div>
+                      </div>
+                      <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                        <StatusPill status={run.status} />
+                        <span style={{ fontSize: 12, fontWeight: 800, color: toolMeta.color }}>{getSupplyLensComponentCount(run)} components</span>
+                      </div>
+                    </div>
+                    <div style={{ display: "flex", gap: 14, flexWrap: "wrap", marginTop: 10, fontSize: 11, color: "#64748b" }}>
+                      <span>{getDevsecopsSourceKindLabel(run)}</span>
+                      <span>{(run?.result?.ecosystems_detected ?? []).join(", ") || "auto-detected ecosystems"}</span>
+                      <span>{Number(run?.credits_used ?? 0).toLocaleString()} credits</span>
+                    </div>
+                  </button>
+                );
+              }) : (
+                <div style={{ padding: "42px 12px", textAlign: "center", color: "#94a3b8" }}>Start with a GitHub link, ZIP, or workspace path to populate SupplyLens dependency intelligence.</div>
+              )}
+            </div>
+          </div>
+        </Card>
+
+        <Card>
+          <CardHeader title="Selected SBOM" sub={selectedRun?.run_id || "No run selected"} right={selectedRun ? <ActionBtn onClick={() => api.downloadFile(`/devsecops/supplylens/export/${selectedRun.run_id}`, `${selectedRun.run_id}-sbom.json`)} icon={Download} variant="ghost">Export CycloneDX JSON</ActionBtn> : null} />
+          <div style={{ padding: "0 20px 20px" }}>
+            {selectedRun ? (
+              <>
+                <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))", gap: 12, marginBottom: 14 }}>
+                  {[
+                    ["Components", getSupplyLensComponentCount(selectedRun)],
+                    ["Pinned Ratio", `${getSupplyLensPinningRatio(selectedRun)}%`],
+                    ["Manifests Parsed", Number(selectedRun?.result?.manifests_parsed?.length ?? 0)],
+                    ["Ecosystems", detectedEcoList.length || "-"],
+                    ["Warnings", selectedWarnings.length],
+                    ["Licenses", Number(selectedRun?.result?.license_chart_data?.length ?? 0)],
+                  ].map(([label, value]) => (
+                    <div key={label} style={{ borderRadius: 14, background: "#f8fafc", padding: 14 }}>
+                      <div style={{ fontSize: 10, fontWeight: 800, color: "#94a3b8", textTransform: "uppercase", letterSpacing: "0.08em" }}>{label}</div>
+                      <div style={{ fontSize: 24, fontWeight: 800, color: "#111827", fontFamily: "'Sora', sans-serif", marginTop: 8 }}>{value}</div>
+                    </div>
+                  ))}
+                </div>
+
+                <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 280px), 1fr))", gap: 14, marginBottom: 14 }}>
+                  <div style={{ borderRadius: 16, border: "1px solid #e5e7eb", padding: 16, background: "white" }}>
+                    <div style={{ fontSize: 13, fontWeight: 800, color: "#111827", marginBottom: 12 }}>Source and export context</div>
+                    <div style={{ display: "grid", gap: 10 }}>
+                      <div>
+                        <div style={{ fontSize: 10, fontWeight: 800, color: "#94a3b8", textTransform: "uppercase", letterSpacing: "0.08em" }}>Source</div>
+                        <div style={{ fontSize: 13, color: "#111827", fontWeight: 700, marginTop: 4, whiteSpace: "normal", overflowWrap: "anywhere", wordBreak: "break-word" }}>{getDevsecopsSourceLabel(selectedRun)}</div>
+                      </div>
+                      <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                        <span style={{ fontSize: 11, fontWeight: 700, padding: "5px 10px", borderRadius: 999, background: "#fff", border: "1px solid #fed7aa", color: "#c2410c" }}>{getDevsecopsSourceKindLabel(selectedRun)}</span>
+                        <span style={{ fontSize: 11, fontWeight: 700, padding: "5px 10px", borderRadius: 999, background: "#fff", border: "1px solid #e5e7eb", color: "#475569" }}>{Number(selectedRun?.credits_used ?? 0).toLocaleString()} credits</span>
+                      </div>
+                      <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                        {(selectedRun?.result?.ecosystem_chart_data ?? []).slice(0, 8).map((item, index) => (
+                          <span key={`${item.label}-${index}`} style={{ fontSize: 11, fontWeight: 700, background: "#f8fafc", border: "1px solid #e5e7eb", color: "#475569", borderRadius: 999, padding: "6px 10px" }}>{item.label} {item.value}</span>
+                        ))}
+                      </div>
+                      <div>
+                        <div style={{ fontSize: 10, fontWeight: 800, color: "#94a3b8", textTransform: "uppercase", letterSpacing: "0.08em" }}>Updated</div>
+                        <div style={{ marginTop: 4 }}>{renderCompactDateTime(selectedRun?.updated_at || selectedRun?.created_at)}</div>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div style={{ borderRadius: 16, border: "1px solid #e5e7eb", padding: 16, background: "#fff7ed" }}>
+                    <div style={{ fontSize: 13, fontWeight: 800, color: "#111827", marginBottom: 12 }}>Distribution snapshot</div>
+                    <div style={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: 14 }}>
+                      <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 8 }}>
+                        <Donut segments={selectedLicenseSegments.length ? selectedLicenseSegments : [{ label: "No licenses", value: 1, color: "#fdba74" }]} size={92} />
+                        <div style={{ fontSize: 11, fontWeight: 700, color: "#7c2d12" }}>License mix</div>
+                      </div>
+                      <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 8 }}>
+                        <Donut segments={selectedScopeSegments.length ? selectedScopeSegments : [{ label: "No scope", value: 1, color: "#fb923c" }]} size={92} />
+                        <div style={{ fontSize: 11, fontWeight: 700, color: "#7c2d12" }}>Dependency scope</div>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                <div style={{ marginBottom: 14 }}>
+                  <div style={{ fontSize: 13, fontWeight: 800, color: "#111827", marginBottom: 10 }}>Manifest parse results</div>
+                  <div style={{ display: "grid", gap: 8 }}>
+                    {selectedManifests.map((manifest, index) => (
+                      <div key={`${manifest.manifest_file}-${index}`} style={{ borderRadius: 12, border: "1px solid #e5e7eb", padding: "12px 14px", background: "#f8fafc" }}>
+                        <div style={{ display: "flex", justifyContent: "space-between", gap: 12, flexWrap: "wrap" }}>
+                          <div style={{ minWidth: 0, flex: 1 }}>
+                            <div style={{ fontSize: 12, fontWeight: 800, color: "#111827", whiteSpace: "normal", overflowWrap: "anywhere", wordBreak: "break-word" }}>{manifest.manifest_file}</div>
+                            <div style={{ fontSize: 11, color: "#64748b", marginTop: 4 }}>{manifest.ecosystem} • {manifest.components_found} components</div>
+                          </div>
+                          {manifest.parse_errors?.length ? <span style={{ fontSize: 11, fontWeight: 700, padding: "4px 8px", borderRadius: 999, background: "#fef2f2", color: "#b91c1c" }}>{manifest.parse_errors.length} warnings</span> : <span style={{ fontSize: 11, fontWeight: 700, padding: "4px 8px", borderRadius: 999, background: "#f0fdf4", color: "#15803d" }}>Parsed cleanly</span>}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+
+                {selectedWarnings.length ? (
+                  <div style={{ marginBottom: 14 }}>
+                    <div style={{ fontSize: 13, fontWeight: 800, color: "#111827", marginBottom: 10 }}>Generation warnings</div>
+                    <div style={{ display: "grid", gap: 8 }}>
+                      {selectedWarnings.slice(0, 5).map((warning, index) => (
+                        <div key={`${warning}-${index}`} style={{ borderRadius: 12, border: "1px solid #fde68a", background: "#fffbeb", color: "#92400e", padding: "10px 12px", fontSize: 12 }}>
+                          {warning}
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                ) : null}
+
+                <div>
+                  <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 10 }}>
+                    {selectedLicenseSegments.map((item) => (
+                      <span key={item.label} style={{ fontSize: 11, fontWeight: 700, background: "#fff7ed", border: "1px solid #fed7aa", color: "#9a3412", borderRadius: 999, padding: "6px 10px" }}>{item.label} {item.value}</span>
+                    ))}
+                  </div>
+                  <div style={{ fontSize: 13, fontWeight: 800, color: "#111827", marginBottom: 10 }}>Component sample</div>
+                  <div style={{ display: "grid", gap: 8 }}>
+                    {selectedComponents.map((component, index) => (
+                      <div key={`${component.bom_ref}-${index}`} style={{ borderRadius: 12, border: "1px solid #e5e7eb", padding: "12px 14px", background: "white" }}>
+                        <div style={{ display: "flex", justifyContent: "space-between", gap: 12, flexWrap: "wrap" }}>
+                          <div style={{ minWidth: 0, flex: 1 }}>
+                            <div style={{ fontSize: 12, fontWeight: 800, color: "#111827", whiteSpace: "normal", overflowWrap: "anywhere", wordBreak: "break-word" }}>{component.name} {component.version ? `@ ${component.version}` : ""}</div>
+                            <div style={{ fontSize: 11, color: "#64748b", marginTop: 4 }}>{component.ecosystem} • {component.scope} • {component.source_file}</div>
+                            <div style={{ fontSize: 11, color: "#94a3b8", marginTop: 4, whiteSpace: "normal", overflowWrap: "anywhere", wordBreak: "break-word" }}>{component.raw_specifier || component.purl || "No specifier metadata"}</div>
+                          </div>
+                          <span style={{ fontSize: 11, fontWeight: 700, padding: "4px 8px", borderRadius: 999, background: "#fff7ed", color: "#c2410c" }}>{component.purl ? "PURL ready" : "No PURL"}</span>
+                        </div>
+                      </div>
+                    ))}
+                    {!selectedRun?.result?.components?.length ? <div style={{ color: "#94a3b8", fontSize: 12 }}>Component inventory will appear after a completed SBOM generation.</div> : null}
+                  </div>
+                </div>
+              </>
+            ) : <div style={{ color: "#94a3b8", padding: "34px 8px" }}>Choose a run from the history list to inspect SupplyLens output.</div>}
+          </div>
+        </Card>
+      </div>
+    </motion.div>
+  );
+}
+
 const PROFILES = ["smoke", "load", "stress", "soak", "spike"];
 const PROFILE_META = {
   smoke:  { color: "#16a34a", bg: "#f0fdf4", border: "#bbf7d0", label: "Quick sanity check", vu: "5",   ramp: "10s", dur: "30s" },
@@ -3877,6 +5685,44 @@ const SCAN_STAGE_MAP = {
     "Composing security audit report",
   ],
 };
+
+const LIVE_SCAN_STATES = new Set(["queued", "initializing", "cloning", "ingesting", "scanning", "analyzing", "generating_results", "running"]);
+
+const SCAN_STATUS_LABELS = {
+  queued: "Queued",
+  initializing: "Initializing",
+  cloning: "Cloning",
+  ingesting: "Preparing files",
+  scanning: "Scanning",
+  analyzing: "Analyzing",
+  generating_results: "Generating results",
+  running: "Running",
+  completed: "Completed",
+  failed: "Needs attention",
+  error: "Needs attention",
+};
+
+function isLiveScanStatus(status) {
+  return LIVE_SCAN_STATES.has(String(status || "").toLowerCase());
+}
+
+function getScanStageMeta(scan = {}) {
+  const normalizedStatus = String(scan?.progress_stage || scan?.status || "queued").toLowerCase();
+  const progressRaw = Number(scan?.progress_percent);
+  const progress = Number.isFinite(progressRaw)
+    ? Math.max(4, Math.min(100, Math.round(progressRaw)))
+    : isLiveScanStatus(normalizedStatus)
+      ? 18
+      : normalizedStatus === "completed"
+        ? 100
+        : 0;
+  return {
+    label: scan?.progress_label || SCAN_STATUS_LABELS[normalizedStatus] || normalizedStatus.replace(/_/g, " "),
+    detail: scan?.progress_detail || (normalizedStatus === "completed" ? "The report is ready to open." : "BugAudit is processing this scan in the background."),
+    progress,
+    active: isLiveScanStatus(normalizedStatus),
+  };
+}
 
 const inputStyle = {
   width: "100%", border: "1px solid #e5e7eb", borderRadius: 10, padding: "9px 12px",
@@ -4238,7 +6084,7 @@ function getGreeting(name, context = {}) {
 }
 
 //  Overview Page 
-function OverviewPage({ setPage, health, healthLoading, setShowPricing, user, credits, creditsData, creditsLoading, currentUser }) {
+function OverviewPage({ setPage, health, healthLoading, setShowPricing, user, credits, creditsData, creditsLoading, currentUser, onToolBlocked }) {
   const { data: historyData, loading: histLoading, refetch } = useFetch("/performance/history");
   const { data: scanHistoryData, loading: scanHistLoading, refetch: refetchScans } = useFetch("/scan/history");
   const [showScanModal, setShowScanModal] = useState(false);
@@ -4246,11 +6092,44 @@ function OverviewPage({ setPage, health, healthLoading, setShowPricing, user, cr
   const [showPerfModal, setShowPerfModal] = useState(false);
   const [scanToast, setScanToast] = useState(null);
   const [selectedScan, setSelectedScan] = useState(null);
+  const hasAccess = (toolId) => !creditsData || hasToolAccess(creditsData, toolId);
+  const requestUpgrade = (toolId) => {
+    if (typeof onToolBlocked === "function") {
+      onToolBlocked(toolId);
+      return;
+    }
+    setScanToast({ message: getUpgradeMessage(toolId), type: "warning" });
+    setShowPricing(true);
+  };
+  const openOverviewScanModal = (engineId = "codescan") => {
+    if (engineId === "security" && !hasAccess("security")) {
+      requestUpgrade("security");
+      return;
+    }
+    setScanModalEngine(engineId === "security" ? "security" : "codescan");
+    setShowScanModal(true);
+  };
+  const openOverviewPerformanceModal = () => {
+    if (!hasAccess("performance")) {
+      requestUpgrade("performance");
+      return;
+    }
+    setShowPerfModal(true);
+  };
 
   const recentScans = (() => {
     const list = Array.isArray(scanHistoryData) ? scanHistoryData : (scanHistoryData?.scans ?? scanHistoryData?.history ?? []);
     return [...list].sort((a, b) => new Date(b.started_at ?? 0) - new Date(a.started_at ?? 0)).slice(0, 5);
   })();
+  const hasLiveScans = recentScans.some((scan) => isLiveScanStatus(scan?.status) || isLiveScanStatus(scan?.progress_stage));
+
+  useEffect(() => {
+    if (!hasLiveScans) return undefined;
+    const intervalId = setInterval(() => {
+      refetchScans();
+    }, 4000);
+    return () => clearInterval(intervalId);
+  }, [hasLiveScans, refetchScans]);
 
   const handleScanSuccess = (result) => {
     setShowScanModal(false);
@@ -4278,7 +6157,7 @@ function OverviewPage({ setPage, health, healthLoading, setShowPricing, user, cr
   const latestScan = recentScans[0] ?? null;
   const latestScanStatus = (latestScan?.status ?? "unknown").toUpperCase();
   const latestRun = recentRuns[0] ?? null;
-  const runningScans = recentScans.filter((scan) => (scan.status ?? "").toLowerCase() === "running").length;
+  const runningScans = recentScans.filter((scan) => isLiveScanStatus(scan?.status) || isLiveScanStatus(scan?.progress_stage)).length;
   const failedScans = recentScans.filter((scan) => ["failed", "error"].includes((scan.status ?? "").toLowerCase())).length;
   const greeting = getGreeting(getUserDisplay(user).split(" ")[0], {
     runningScans,
@@ -4314,7 +6193,7 @@ function OverviewPage({ setPage, health, healthLoading, setShowPricing, user, cr
         title: "Create your first baseline",
         body: "Kick off a code scan or security audit so the dashboard can start tracking quality, risk, and report history.",
         actionLabel: "Launch New Scan",
-        action: () => { setScanModalEngine("codescan"); setShowScanModal(true); },
+        action: () => openOverviewScanModal("codescan"),
       };
     }
     if (performanceBalance <= 0) {
@@ -4331,7 +6210,7 @@ function OverviewPage({ setPage, health, healthLoading, setShowPricing, user, cr
         ? `Your latest load baseline is ${getPerformanceRunLabel(latestRun)}. Launch another run when you want to compare regressions.`
         : "Code and security coverage are in place. Add a performance run to benchmark latency, throughput, and failure rate.",
       actionLabel: latestRun ? "Open Performance Runs" : "Start Performance Test",
-      action: () => latestRun ? setPage("performance") : setShowPerfModal(true),
+      action: () => latestRun ? setPage("performance") : openOverviewPerformanceModal(),
     };
   })();
 
@@ -4378,7 +6257,9 @@ function OverviewPage({ setPage, health, healthLoading, setShowPricing, user, cr
           <div style={{ display: "flex", gap: 10, flexWrap: "wrap", marginTop: 18 }}>
             <ActionBtn onClick={() => setPage("scans")} icon={Shield} variant="ghost" size="sm">Scan History</ActionBtn>
             <ActionBtn onClick={() => setPage("security")} icon={ScanLine} variant="ghost" size="sm">Security Workspace</ActionBtn>
-            <ActionBtn onClick={() => setShowPerfModal(true)} icon={Activity} variant="ghost" size="sm">New Performance Test</ActionBtn>
+            <ActionBtn onClick={() => setPage("codepulse")} icon={Radar} variant="ghost" size="sm">CodePulse</ActionBtn>
+            <ActionBtn onClick={() => setPage("supplylens")} icon={Package} variant="ghost" size="sm">SupplyLens</ActionBtn>
+            <ActionBtn onClick={openOverviewPerformanceModal} icon={Activity} variant="ghost" size="sm">New Performance Test</ActionBtn>
             <ActionBtn onClick={() => setPage("billing")} icon={CreditCard} variant="ghost" size="sm">Billing</ActionBtn>
             <ActionBtn onClick={() => setShowPricing(true)} icon={Sparkles} variant="ghost" size="sm">Plans</ActionBtn>
           </div>
@@ -4392,7 +6273,7 @@ function OverviewPage({ setPage, health, healthLoading, setShowPricing, user, cr
             <div style={{ background: "white", border: "1px solid #e5e7eb", borderRadius: 16, padding: "14px 16px" }}>
               <div style={{ fontSize: 10, fontWeight: 800, color: "#9ca3af", textTransform: "uppercase", letterSpacing: "0.08em", marginBottom: 8 }}>Credit Pools</div>
               <div style={{ fontSize: 18, fontWeight: 800, color: "#111827", fontFamily: "'Sora', sans-serif" }}>{creditsLoading && !Number.isFinite(credits) ? "..." : `${getPerformanceBucket(creditsData, credits).toLocaleString()} perf`}</div>
-              <div style={{ fontSize: 11, color: "#6b7280", marginTop: 4 }}>{creditsLoading && !Number.isFinite(credits) ? "Loading balances" : `${getCreditAllocation(creditsData, credits).codescan.toLocaleString()} code • ${getCreditAllocation(creditsData, credits).security.toLocaleString()} security`}</div>
+              <div style={{ fontSize: 11, color: "#6b7280", marginTop: 4 }}>{creditsLoading && !Number.isFinite(credits) ? "Loading balances" : `${getCreditAllocation(creditsData, credits).codescan.toLocaleString()} scan • ${getCreditAllocation(creditsData, credits).codepulse.toLocaleString()} pulse • ${getCreditAllocation(creditsData, credits).supplylens.toLocaleString()} sbom`}</div>
             </div>
             <div style={{ background: "white", border: "1px solid #e5e7eb", borderRadius: 16, padding: "14px 16px" }}>
               <div style={{ fontSize: 10, fontWeight: 800, color: "#9ca3af", textTransform: "uppercase", letterSpacing: "0.08em", marginBottom: 8 }}>Backend Status</div>
@@ -4415,7 +6296,7 @@ function OverviewPage({ setPage, health, healthLoading, setShowPricing, user, cr
 
           <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
             {[
-              { label: "Code security scans", value: "Uses scan credits only", color: "#16a34a", bg: "#f0fdf4" },
+              { label: "Scan pipelines", value: "Scans draw from dedicated buckets", color: "#16a34a", bg: "#f0fdf4" },
               { label: "Performance tests", value: "Uses performance credits only", color: "#0891b2", bg: "#ecfeff" },
               { label: "Latest code scan", value: latestScan ? getScanDisplayName(latestScan) : "No scans yet", status: latestScan ? latestScanStatus : null, color: "#2563eb", bg: "#eff6ff" },
             ].map((item) => (
@@ -4460,7 +6341,7 @@ function OverviewPage({ setPage, health, healthLoading, setShowPricing, user, cr
           <div style={{ fontSize: 16, fontWeight: 700, color: "#111827", fontFamily: "'Sora', sans-serif", marginBottom: 6 }}>Code Security Scan</div>
           <div style={{ fontSize: 12, color: "#9ca3af", lineHeight: 1.6, marginBottom: 18 }}>Scan any GitHub repo or ZIP for vulnerabilities using SonarQube.</div>
           <div style={{ display: "flex", gap: 8 }}>
-            <ActionBtn onClick={() => setShowScanModal(true)} icon={Play} variant="primary" size="sm">Run Scan</ActionBtn>
+            <ActionBtn onClick={() => openOverviewScanModal("codescan")} icon={Play} variant="primary" size="sm">Run Scan</ActionBtn>
             <ActionBtn onClick={() => setPage("scans")} icon={ArrowRight} variant="ghost" size="sm">History</ActionBtn>
           </div>
         </motion.div>
@@ -4477,7 +6358,7 @@ function OverviewPage({ setPage, health, healthLoading, setShowPricing, user, cr
           <div style={{ fontSize: 16, fontWeight: 700, color: "#111827", fontFamily: "'Sora', sans-serif", marginBottom: 6 }}>Performance Test</div>
           <div style={{ fontSize: 12, color: "#9ca3af", lineHeight: 1.6, marginBottom: 18 }}>Run JMeter load tests. Pick smoke, load, stress, soak, or spike profiles.</div>
           <div style={{ display: "flex", gap: 8 }}>
-            <ActionBtn onClick={() => setShowPerfModal(true)} icon={Play} variant="primary" size="sm">Run Test</ActionBtn>
+            <ActionBtn onClick={openOverviewPerformanceModal} icon={Play} variant="primary" size="sm">Run Test</ActionBtn>
             <ActionBtn onClick={() => setPage("performance")} icon={ArrowRight} variant="ghost" size="sm">History</ActionBtn>
           </div>
         </motion.div>
@@ -4494,8 +6375,40 @@ function OverviewPage({ setPage, health, healthLoading, setShowPricing, user, cr
           <div style={{ fontSize: 16, fontWeight: 700, color: "#111827", fontFamily: "'Sora', sans-serif", marginBottom: 6 }}>Security Audit</div>
           <div style={{ fontSize: 12, color: "#9ca3af", lineHeight: 1.6, marginBottom: 18 }}>Run Snyk + OSV.dev across GitHub repos or ZIP uploads and review the dedicated security report inline.</div>
           <div style={{ display: "flex", gap: 8 }}>
-            <ActionBtn onClick={() => { setScanModalEngine("security"); setShowScanModal(true); }} icon={Play} variant="primary" size="sm">Run Audit</ActionBtn>
+            <ActionBtn onClick={() => openOverviewScanModal("security")} icon={Play} variant="primary" size="sm">Run Audit</ActionBtn>
             <ActionBtn onClick={() => setPage("security")} icon={ArrowRight} variant="ghost" size="sm">Workspace</ActionBtn>
+          </div>
+        </motion.div>
+
+        <motion.div whileHover={{ y: -3, boxShadow: "0 16px 40px rgba(8,145,178,0.1)" }}
+          style={{ background: "white", border: "1px solid #f0f0f0", borderRadius: 18, padding: "22px 24px", position: "relative", overflow: "hidden", boxShadow: "0 1px 4px rgba(0,0,0,0.04)" }}>
+          <div style={{ position: "absolute", top: 0, left: 0, right: 0, height: 3, background: "linear-gradient(90deg, #0f766e, #0891b2)" }} />
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: 14 }}>
+            <div style={{ width: 44, height: 44, borderRadius: 13, background: "linear-gradient(135deg, #ecfeff, #cffafe)", display: "flex", alignItems: "center", justifyContent: "center" }}>
+              <Radar size={20} color="#0f766e" />
+            </div>
+            <span style={{ fontSize: 10, fontWeight: 700, color: "#16a34a", background: "#dcfce7", padding: "3px 10px", borderRadius: 20, border: "1px solid #bbf7d0" }}>New</span>
+          </div>
+          <div style={{ fontSize: 16, fontWeight: 700, color: "#111827", fontFamily: "'Sora', sans-serif", marginBottom: 6 }}>CodePulse</div>
+          <div style={{ fontSize: 12, color: "#9ca3af", lineHeight: 1.6, marginBottom: 18 }}>Inspect codebase health, file risk, duplication drift, and health-score grades without running a full scanner pipeline.</div>
+          <div style={{ display: "flex", gap: 8 }}>
+            <ActionBtn onClick={() => setPage("codepulse")} icon={ArrowRight} variant="primary" size="sm">Open CodePulse</ActionBtn>
+          </div>
+        </motion.div>
+
+        <motion.div whileHover={{ y: -3, boxShadow: "0 16px 40px rgba(234,88,12,0.1)" }}
+          style={{ background: "white", border: "1px solid #f0f0f0", borderRadius: 18, padding: "22px 24px", position: "relative", overflow: "hidden", boxShadow: "0 1px 4px rgba(0,0,0,0.04)" }}>
+          <div style={{ position: "absolute", top: 0, left: 0, right: 0, height: 3, background: "linear-gradient(90deg, #ea580c, #f97316)" }} />
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: 14 }}>
+            <div style={{ width: 44, height: 44, borderRadius: 13, background: "linear-gradient(135deg, #fff7ed, #ffedd5)", display: "flex", alignItems: "center", justifyContent: "center" }}>
+              <Package size={20} color="#c2410c" />
+            </div>
+            <span style={{ fontSize: 10, fontWeight: 700, color: "#16a34a", background: "#dcfce7", padding: "3px 10px", borderRadius: 20, border: "1px solid #bbf7d0" }}>New</span>
+          </div>
+          <div style={{ fontSize: 16, fontWeight: 700, color: "#111827", fontFamily: "'Sora', sans-serif", marginBottom: 6 }}>SupplyLens</div>
+          <div style={{ fontSize: 12, color: "#9ca3af", lineHeight: 1.6, marginBottom: 18 }}>Generate CycloneDX SBOMs, inspect dependency ecosystems, and export component inventories with license and scope metadata.</div>
+          <div style={{ display: "flex", gap: 8 }}>
+            <ActionBtn onClick={() => setPage("supplylens")} icon={ArrowRight} variant="primary" size="sm">Open SupplyLens</ActionBtn>
           </div>
         </motion.div>
       </div>
@@ -4520,7 +6433,7 @@ function OverviewPage({ setPage, health, healthLoading, setShowPricing, user, cr
               </div>,
               <div style={{ display: "flex", alignItems: "center", gap: 5 }}>
                 <StatusPill status={s.status} />
-                {s.status === "running" && <Spinner size={11} color="#ca8a04" />}
+                {(isLiveScanStatus(s?.status) || isLiveScanStatus(s?.progress_stage)) && <Spinner size={11} color="#ca8a04" />}
               </div>,
               s.credits_used != null ? <span style={{ display: "inline-flex", alignItems: "center", gap: 3, fontSize: 12, fontWeight: 700, color: "#d97706" }}><ZapIcon size={10} />{s.credits_used}</span> : "-",
               renderCompactDateTime(s.started_at),
@@ -4687,7 +6600,7 @@ function LatestReportBanner({ scans, setPage, onPreview }) {
         {/* Title + subtitle */}
         <div style={{ flex: 1, minWidth: 0 }}>
           <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 4, flexWrap: "wrap" }}>
-            <span style={{ fontSize: 14, fontWeight: 800, color: "white", fontFamily: "'Sora', sans-serif" }}>Latest Security Report</span>
+            <span style={{ fontSize: 14, fontWeight: 800, color: "white", fontFamily: "'Sora', sans-serif" }}>Latest Audit Report</span>
             {riskLevel !== "-" && (
               <span style={{ fontSize: 10, fontWeight: 700, padding: "2px 9px", borderRadius: 20, background: `${riskColor}22`, color: riskColor, border: `1px solid ${riskColor}40` }}>
                 {riskLevel} RISK
@@ -4933,6 +6846,7 @@ function ReportsPage() {
             title={getUnifiedReportTitle(activeReport)}
             subtitle={getUnifiedReportSubtitle(activeReport)}
             onClose={() => setActiveReport(null)}
+            cacheKey={`${activeReport?.kind || "report"}:${activeReport?.run_id || activeReport?.report_key || activeReport?._id || activeReport?.display_name || "current"}`}
             loadHtml={() => getUnifiedReportHtml(activeReport)}
           />
         ) : null}
@@ -5076,9 +6990,14 @@ function ReportsPage() {
 }
 
 function HeliosPage({ creditsData, onRefreshCredits }) {
-  const initialParams = new URLSearchParams(window.location.search);
-  const initialSourceRunId = initialParams.get("sourceRunId") || "";
-  const initialSourceType = initialParams.get("sourceType") || "";
+  const readSourceHint = () => {
+    const params = new URLSearchParams(window.location.search);
+    return {
+      sourceRunId: params.get("sourceRunId") || "",
+      sourceType: params.get("sourceType") || "",
+    };
+  };
+  const [sourceHint, setSourceHint] = useState(() => readSourceHint());
   const [selectedReportKey, setSelectedReportKey] = useState("");
   const [teamId, setTeamId] = useState(localStorage.getItem("bugaudit:active-team-id") || "");
   const [creditSource, setCreditSource] = useState("personal");
@@ -5088,14 +7007,27 @@ function HeliosPage({ creditsData, onRefreshCredits }) {
   const [result, setResult] = useState(null);
   const [loading, setLoading] = useState(false);
   const [loadingReports, setLoadingReports] = useState(true);
-  const [reportFilter, setReportFilter] = useState(initialSourceType === "performance" ? "performance" : initialSourceType === "scan" ? "all" : "all");
+  const [reportFilter, setReportFilter] = useState("all");
   const [reportQuery, setReportQuery] = useState("");
   const [error, setError] = useState("");
   const [activeReportRun, setActiveReportRun] = useState(null);
+  const [heliosRefreshNonce, setHeliosRefreshNonce] = useState(0);
+  const [activeIssueIndex, setActiveIssueIndex] = useState(0);
+  const [liveStageIndex, setLiveStageIndex] = useState(0);
   const heliosCredits = Number(creditsData?.credit_allocations?.helios ?? 0);
   const teamWallets = Array.isArray(creditsData?.team_wallets) ? creditsData.team_wallets : [];
   const selectedReport = reports.find((report) => report.report_key === selectedReportKey) || null;
   const selectedSourceType = selectedReport?.source_type === "performance" ? "performance" : "scan";
+
+  useEffect(() => {
+    setReportFilter(sourceHint.sourceType === "performance" ? "performance" : "all");
+  }, [sourceHint.sourceType]);
+
+  useEffect(() => {
+    const syncSourceHint = () => setSourceHint(readSourceHint());
+    window.addEventListener("popstate", syncSourceHint);
+    return () => window.removeEventListener("popstate", syncSourceHint);
+  }, []);
 
   const fetchReports = useCallback(async () => {
     setLoadingReports(true);
@@ -5108,8 +7040,8 @@ function HeliosPage({ creditsData, onRefreshCredits }) {
       setReports(sortedReports);
       setSelectedReportKey((current) => {
         if (current && sortedReports.some((report) => report.report_key === current)) return current;
-        if (initialSourceRunId) {
-          const matched = sortedReports.find((report) => report.run_id === initialSourceRunId && (initialSourceType ? report.source_type === initialSourceType : true));
+        if (sourceHint.sourceRunId) {
+          const matched = sortedReports.find((report) => report.run_id === sourceHint.sourceRunId && (sourceHint.sourceType ? report.source_type === sourceHint.sourceType : true));
           if (matched) return matched.report_key;
         }
         return sortedReports[0]?.report_key || "";
@@ -5119,7 +7051,7 @@ function HeliosPage({ creditsData, onRefreshCredits }) {
     } finally {
       setLoadingReports(false);
     }
-  }, [initialSourceRunId, initialSourceType]);
+  }, [sourceHint.sourceRunId, sourceHint.sourceType]);
 
   const fetchHelios = useCallback(async () => {
     try {
@@ -5139,12 +7071,47 @@ function HeliosPage({ creditsData, onRefreshCredits }) {
   }, [teamId]);
 
   useEffect(() => { fetchReports(); }, [fetchReports]);
-  useEffect(() => { fetchHelios(); }, [fetchHelios]);
+  useEffect(() => { fetchHelios(); }, [fetchHelios, heliosRefreshNonce]);
+  const hasRunningHelios = runs.some((run) => String(run?.status || "").toLowerCase() === "running");
+
+  useEffect(() => {
+    if (!hasRunningHelios && !loading) return undefined;
+    const intervalId = setInterval(() => {
+      fetchHelios();
+    }, 6000);
+    return () => clearInterval(intervalId);
+  }, [fetchHelios, hasRunningHelios, loading]);
+
+  useEffect(() => {
+    if (!loading && !hasRunningHelios) {
+      setLiveStageIndex(0);
+      return undefined;
+    }
+    const intervalId = setInterval(() => {
+      setLiveStageIndex((current) => current + 1);
+    }, 2200);
+    return () => clearInterval(intervalId);
+  }, [hasRunningHelios, loading]);
 
   const runHelios = async () => {
     if (!selectedReport?.run_id) return;
     setLoading(true);
     setError("");
+    setResult({
+      run_id: `pending-${selectedReport.run_id}`,
+      status: "running",
+      project_name: getUnifiedReportTitle(selectedReport),
+      source_run_id: selectedReport.run_id,
+      source_type: selectedReport.source_type,
+      summary: "Helios is reviewing the selected report and building issue-level guidance.",
+      risk_score: displayedResult?.risk_score ?? null,
+      issues: displayedResult?.issues ?? [],
+      priority_actions: displayedResult?.priority_actions ?? [],
+      activity: {
+        current_step: "Preparing Helios context",
+        steps: getHeliosActivitySteps({}),
+      },
+    });
     try {
       const data = await api.post("/helios/analyze", {
         source_run_id: selectedReport.run_id,
@@ -5154,7 +7121,7 @@ function HeliosPage({ creditsData, onRefreshCredits }) {
       });
       setResult(data);
       await onRefreshCredits?.();
-      await fetchHelios();
+      setHeliosRefreshNonce((value) => value + 1);
       if (data?.run_id) {
         setRuns((current) => {
           const next = [{ ...data, _id: data.run_id }, ...current.filter((run) => run.run_id !== data.run_id)];
@@ -5202,6 +7169,15 @@ function HeliosPage({ creditsData, onRefreshCredits }) {
       }) || null
     : latestHeliosRun;
   const displayedResult = normalizeHeliosResult(result || latestRunForSelection || latestHeliosRun || null);
+  const displayedIssues = Array.isArray(displayedResult?.issues) ? displayedResult.issues : [];
+  const activeIssue = displayedIssues[activeIssueIndex] || displayedIssues[0] || null;
+  const displayedStatusMeta = getHeliosStatusMeta(displayedResult || latestRunForSelection || latestHeliosRun || {});
+  const liveActivitySteps = getHeliosActivitySteps(latestRunForSelection || latestHeliosRun || {});
+  const currentLiveStage = liveActivitySteps[liveStageIndex % Math.max(liveActivitySteps.length, 1)];
+
+  useEffect(() => {
+    setActiveIssueIndex(0);
+  }, [displayedResult?.run_id]);
 
   return (
     <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }}>
@@ -5211,13 +7187,51 @@ function HeliosPage({ creditsData, onRefreshCredits }) {
             title={activeReportRun.project_name || activeReportRun.audit_id || "Helios AI Report"}
             subtitle={activeReportRun.source_run_id ? `Generated from ${activeReportRun.source_run_id}` : "Stored Helios intelligence report."}
             onClose={() => setActiveReportRun(null)}
+            cacheKey={`helios:${activeReportRun?.run_id || activeReportRun?.report_key || activeReportRun?.audit_id || "current"}`}
             loadHtml={() => getUnifiedReportHtml({ ...activeReportRun, kind: "helios", source_type: "helios" })}
           />
         ) : null}
       </AnimatePresence>
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 340px), 1fr))", gap: 18, marginBottom: 18, alignItems: "start" }}>
-        <div style={{ background: "#07121b", borderRadius: 22, overflow: "hidden", minHeight: 320, boxShadow: "0 20px 50px rgba(8,145,178,0.18)" }}>
-          <img src="/helios-ai.svg" alt="Helios AI" style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }} />
+        <div style={{ position: "relative", borderRadius: 22, overflow: "hidden", minHeight: 320, boxShadow: "0 20px 50px rgba(8,145,178,0.18)", background: "linear-gradient(145deg, #041018 0%, #0b2532 35%, #0f766e 100%)", padding: 24, display: "flex", flexDirection: "column", justifyContent: "space-between" }}>
+          <div style={{ position: "absolute", inset: 0, background: "radial-gradient(circle at 18% 18%, rgba(34,211,238,0.2), transparent 34%), radial-gradient(circle at 82% 20%, rgba(14,165,233,0.16), transparent 26%), radial-gradient(circle at 50% 100%, rgba(125,211,252,0.12), transparent 42%)" }} />
+          <div style={{ position: "relative", display: "flex", justifyContent: "space-between", gap: 18, flexWrap: "wrap" }}>
+            <div style={{ minWidth: 0, flex: 1 }}>
+              <div style={{ display: "inline-flex", alignItems: "center", gap: 8, padding: "7px 12px", borderRadius: 999, background: "rgba(255,255,255,0.08)", border: "1px solid rgba(255,255,255,0.14)", fontSize: 11, fontWeight: 800, letterSpacing: "0.08em", textTransform: "uppercase", color: "#a5f3fc" }}>
+                <Sparkles size={13} />
+                Helios Live Review
+              </div>
+              <div style={{ fontSize: 32, fontWeight: 800, color: "white", marginTop: 16, fontFamily: "'Sora', sans-serif", lineHeight: 1.08 }}>
+                Turn raw scans into guided findings, next actions, and delivery-ready insight.
+              </div>
+              <div style={{ fontSize: 14, color: "rgba(226,232,240,0.86)", marginTop: 12, lineHeight: 1.7, maxWidth: 720 }}>
+                Helios now keeps a live review trail, stores fallback context instead of opaque failures, and makes the latest report readable enough to act on without opening the HTML export first.
+              </div>
+            </div>
+            <div style={{ width: "min(100%, 260px)", borderRadius: 18, padding: 16, background: "rgba(255,255,255,0.08)", border: "1px solid rgba(255,255,255,0.14)", backdropFilter: "blur(10px)" }}>
+              <div style={{ fontSize: 11, fontWeight: 800, textTransform: "uppercase", letterSpacing: "0.08em", color: "#67e8f9", marginBottom: 10 }}>Live activity</div>
+              <div style={{ fontSize: 20, fontWeight: 800, color: "white", fontFamily: "'Sora', sans-serif" }}>
+                {loading || hasRunningHelios ? "Reviewing" : displayedStatusMeta.label}
+              </div>
+              <div style={{ fontSize: 12, color: "rgba(226,232,240,0.8)", marginTop: 8, lineHeight: 1.6 }}>
+                {loading || hasRunningHelios ? currentLiveStage : displayedResult?.summary || "Choose a report to start a Helios review."}
+              </div>
+            </div>
+          </div>
+          <div style={{ position: "relative", display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))", gap: 12, marginTop: 18 }}>
+            {[
+              { label: "Queued reports", value: reports.length, sub: "Ready to review" },
+              { label: "Helios runs", value: runs.length, sub: "Stored intelligence" },
+              { label: "Latest risk", value: displayedResult?.risk_score != null ? `${displayedResult.risk_score}/10` : "-", sub: "Current insight" },
+              { label: "Findings", value: displayedIssues.length, sub: "Issue-level guidance" },
+            ].map((item) => (
+              <div key={item.label} style={{ borderRadius: 18, padding: 16, background: "rgba(255,255,255,0.08)", border: "1px solid rgba(255,255,255,0.12)" }}>
+                <div style={{ fontSize: 11, color: "rgba(165,243,252,0.88)", textTransform: "uppercase", letterSpacing: "0.08em", fontWeight: 800 }}>{item.label}</div>
+                <div style={{ fontSize: 24, fontWeight: 800, color: "white", marginTop: 8, fontFamily: "'Sora', sans-serif" }}>{item.value}</div>
+                <div style={{ fontSize: 12, color: "rgba(226,232,240,0.72)", marginTop: 4 }}>{item.sub}</div>
+              </div>
+            ))}
+          </div>
         </div>
         <div style={{ background: "white", border: "1px solid #e5e7eb", borderRadius: 22, padding: 22, boxShadow: "0 1px 4px rgba(15,23,42,0.05)", minWidth: 0, overflow: "hidden" }}>
           <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 14 }}>
@@ -5332,10 +7346,68 @@ function HeliosPage({ creditsData, onRefreshCredits }) {
             </div>
             {(displayedResult?.run_id || latestHeliosRun) ? <ActionBtn onClick={() => openHeliosReport(displayedResult?.run_id ? displayedResult : latestHeliosRun)} icon={Eye} variant="ghost">View HTML Report</ActionBtn> : null}
           </div>
-          <div style={{ fontSize: 13, color: "#64748b", lineHeight: 1.7, marginBottom: 12 }}>{displayedResult.summary}</div>
-          <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+          <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 12 }}>
+            <span style={{ borderRadius: 999, background: displayedStatusMeta.bg, color: displayedStatusMeta.color, border: `1px solid ${displayedStatusMeta.border}`, padding: "7px 11px", fontSize: 12, fontWeight: 800 }}>{displayedStatusMeta.label}</span>
             <span style={{ borderRadius: 999, background: "#ecfeff", color: "#0891b2", padding: "7px 11px", fontSize: 12, fontWeight: 800 }}>Risk {displayedResult.risk_score}/10</span>
-            <span style={{ borderRadius: 999, background: "#f8fafc", color: "#475569", padding: "7px 11px", fontSize: 12, fontWeight: 800 }}>{(displayedResult.issues ?? []).length} AI issues</span>
+            <span style={{ borderRadius: 999, background: "#f8fafc", color: "#475569", padding: "7px 11px", fontSize: 12, fontWeight: 800 }}>{displayedIssues.length} AI issues</span>
+            {displayedResult?.analysis_mode ? <span style={{ borderRadius: 999, background: "#f8fafc", color: "#64748b", padding: "7px 11px", fontSize: 12, fontWeight: 800 }}>{displayedResult.analysis_mode}</span> : null}
+          </div>
+          <div style={{ fontSize: 13, color: "#64748b", lineHeight: 1.7, marginBottom: 14 }}>{displayedResult.summary}</div>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 280px), 1fr))", gap: 14 }}>
+            <div style={{ borderRadius: 16, border: "1px solid #e5e7eb", padding: 16, background: "#f8fafc" }}>
+              <div style={{ fontSize: 13, fontWeight: 800, color: "#111827", marginBottom: 10 }}>Priority actions</div>
+              <div style={{ display: "grid", gap: 8 }}>
+                {(displayedResult.priority_actions || []).slice(0, 5).map((action, index) => (
+                  <div key={`${action}-${index}`} style={{ display: "flex", alignItems: "flex-start", gap: 8, fontSize: 12, color: "#475569", lineHeight: 1.6 }}>
+                    <span style={{ width: 20, height: 20, borderRadius: 999, background: "#ecfeff", color: "#0891b2", display: "inline-flex", alignItems: "center", justifyContent: "center", fontWeight: 800, flexShrink: 0 }}>{index + 1}</span>
+                    <span>{action}</span>
+                  </div>
+                ))}
+                {!displayedResult.priority_actions?.length ? <div style={{ fontSize: 12, color: "#94a3b8" }}>Helios will surface remediation actions once a report is ready.</div> : null}
+              </div>
+            </div>
+            <div style={{ borderRadius: 16, border: "1px solid #e5e7eb", padding: 16, background: "white" }}>
+              <div style={{ display: "flex", justifyContent: "space-between", gap: 12, flexWrap: "wrap", marginBottom: 10 }}>
+                <div style={{ fontSize: 13, fontWeight: 800, color: "#111827" }}>Issue spotlight</div>
+                {activeIssue ? <span style={{ fontSize: 10, fontWeight: 800, padding: "4px 8px", borderRadius: 999, background: "#f8fafc", color: "#475569" }}>{activeIssue.severity || "medium"}</span> : null}
+              </div>
+              {activeIssue ? (
+                <>
+                  <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 10 }}>
+                    {displayedIssues.slice(0, 6).map((issue, index) => (
+                      <button
+                        key={`${issue.issue || issue.title || index}-${index}`}
+                        onClick={() => setActiveIssueIndex(index)}
+                        style={{
+                          borderRadius: 999,
+                          border: index === activeIssueIndex ? "1px solid #0891b2" : "1px solid #e5e7eb",
+                          background: index === activeIssueIndex ? "#ecfeff" : "white",
+                          color: index === activeIssueIndex ? "#0f766e" : "#64748b",
+                          padding: "6px 10px",
+                          fontSize: 11,
+                          fontWeight: 700,
+                          cursor: "pointer",
+                        }}
+                      >
+                        Finding {index + 1}
+                      </button>
+                    ))}
+                  </div>
+                  <div style={{ fontSize: 14, fontWeight: 800, color: "#111827", marginBottom: 8 }}>{activeIssue.issue || activeIssue.title || "Finding"}</div>
+                  <div style={{ fontSize: 12, color: "#64748b", lineHeight: 1.7, marginBottom: 10 }}>{activeIssue.explanation || activeIssue.message || "No issue explanation available."}</div>
+                  {activeIssue.risk_context ? <div style={{ fontSize: 12, color: "#0f766e", background: "#ecfeff", border: "1px solid #a5f3fc", borderRadius: 12, padding: "10px 12px", marginBottom: 10 }}>{activeIssue.risk_context}</div> : null}
+                  <div style={{ display: "grid", gap: 8 }}>
+                    {(activeIssue.fixes || []).slice(0, 2).map((fix, index) => (
+                      <div key={`${fix.description || fix}-${index}`} style={{ borderRadius: 12, border: "1px solid #e5e7eb", padding: "10px 12px", background: "#f8fafc", fontSize: 12, color: "#475569" }}>
+                        {fix.description || fix}
+                      </div>
+                    ))}
+                  </div>
+                </>
+              ) : (
+                <div style={{ fontSize: 12, color: "#94a3b8" }}>No issue guidance is available for this Helios run yet.</div>
+              )}
+            </div>
           </div>
         </div>
       ) : null}
@@ -5343,7 +7415,7 @@ function HeliosPage({ creditsData, onRefreshCredits }) {
       <div style={{ background: "white", border: "1px solid #e5e7eb", borderRadius: 20, padding: 20 }}>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, marginBottom: 14 }}>
           <div><div style={{ fontSize: 16, fontWeight: 800, color: "#111827" }}>Helios history</div><div style={{ fontSize: 12, color: "#64748b" }}>Stored AI insights with credit source tracking.</div></div>
-          <ActionBtn onClick={fetchHelios} icon={RefreshCw} variant="ghost">Refresh</ActionBtn>
+          <ActionBtn onClick={() => setHeliosRefreshNonce((value) => value + 1)} icon={RefreshCw} variant="ghost">Refresh</ActionBtn>
         </div>
         <div style={{ display: "grid", gap: 10 }}>
           {runs.length ? runs.map((run) => (
@@ -5351,11 +7423,15 @@ function HeliosPage({ creditsData, onRefreshCredits }) {
               <div style={{ minWidth: 0, flex: "1 1 280px" }}>
                 <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
                   <div style={{ fontSize: 14, fontWeight: 800, color: "#111827", whiteSpace: "normal", overflowWrap: "anywhere", wordBreak: "break-word" }}>{run.project_name || run.audit_id || "Helios analysis"}</div>
+                  <span style={{ fontSize: 10, fontWeight: 700, padding: "2px 8px", borderRadius: 999, background: getHeliosStatusMeta(run).bg, color: getHeliosStatusMeta(run).color, border: `1px solid ${getHeliosStatusMeta(run).border}` }}>
+                    {getHeliosStatusMeta(run).label}
+                  </span>
                   <span style={{ fontSize: 10, fontWeight: 700, padding: "2px 8px", borderRadius: 999, background: run.source_type === "performance" ? "#eff6ff" : "#f0fdf4", color: run.source_type === "performance" ? "#2563eb" : "#15803d", border: run.source_type === "performance" ? "1px solid #bfdbfe" : "1px solid #bbf7d0" }}>
                     {run.source_type === "performance" ? "PERFORMANCE SOURCE" : "SCAN SOURCE"}
                   </span>
                 </div>
                 <div style={{ fontSize: 12, color: "#64748b", marginTop: 4, whiteSpace: "normal", overflowWrap: "anywhere", wordBreak: "break-word" }}>{run.source_run_id || "audit report"} - {run.credit_source} credits</div>
+                {run.degradation_reason ? <div style={{ fontSize: 11, color: "#b45309", marginTop: 6, whiteSpace: "normal", overflowWrap: "anywhere", wordBreak: "break-word" }}>{run.degradation_reason}</div> : null}
               </div>
               <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap", justifyContent: "flex-end" }}>
                 <div style={{ fontSize: 12, fontWeight: 800, color: "#0891b2" }}>{Number(run.credits_used ?? 0).toLocaleString()} Helios</div>
@@ -5445,8 +7521,47 @@ function UnifiedReportRow({ item, onOpenHeliosSource, onOpenReport }) {
   );
 }
 
+function LockedWorkspacePage({ toolId, currentPlan, creditsData, onUpgrade, onOpenTeamDashboard, onRequestTeamCredits }) {
+  const requiredPlanName = getRequiredPlanName(toolId);
+  const accessContext = getToolAccessContext(creditsData, toolId);
+  const accessMessage = getToolAccessMessage(creditsData, toolId);
+  const showTeamAction = accessContext.canManageTeamCredits || accessContext.canRequestTeamCredits;
+  return (
+    <div style={{ padding: 24 }}>
+      <div style={{ maxWidth: 720, margin: "0 auto", background: "white", border: "1px solid #e5e7eb", borderRadius: 24, padding: "28px 30px", boxShadow: "0 12px 36px rgba(15,23,42,0.05)" }}>
+        <div style={{ width: 56, height: 56, borderRadius: 18, background: "#fff7ed", border: "1px solid #fed7aa", display: "flex", alignItems: "center", justifyContent: "center", marginBottom: 18 }}>
+          <Lock size={22} color="#c2410c" />
+        </div>
+        <div style={{ fontSize: 12, fontWeight: 800, color: "#c2410c", textTransform: "uppercase", letterSpacing: "0.1em", marginBottom: 8 }}>Upgrade Required</div>
+        <h1 style={{ fontSize: 28, lineHeight: 1.1, color: "#111827", fontWeight: 800, fontFamily: "'Sora', sans-serif", margin: 0 }}>
+          {TOOL_DISPLAY_NAMES[toolId] || "This workspace"} is locked on {getPlanDisplayName(currentPlan)}
+        </h1>
+        <p style={{ fontSize: 14, color: "#6b7280", lineHeight: 1.75, margin: "14px 0 22px" }}>
+          {accessMessage || `${TOOL_DISPLAY_NAMES.codescan} and ${TOOL_DISPLAY_NAMES.performance} stay available on Individual. ${getPlanDisplayName(currentPlan)} needs ${requiredPlanName} to unlock ${TOOL_DISPLAY_NAMES[toolId] || "this workspace"}.`}
+        </p>
+        <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
+          {showTeamAction ? (
+            <ActionBtn
+              onClick={accessContext.canManageTeamCredits ? onOpenTeamDashboard : onRequestTeamCredits}
+              icon={accessContext.canManageTeamCredits ? Users : Sparkles}
+              variant="primary"
+            >
+              {accessContext.canManageTeamCredits ? "Open Team Dashboard" : "Request Team Credits"}
+            </ActionBtn>
+          ) : (
+            <ActionBtn onClick={onUpgrade} icon={Sparkles} variant="primary">Upgrade to {requiredPlanName}</ActionBtn>
+          )}
+          <div style={{ fontSize: 12, color: "#64748b", background: "#f8fafc", border: "1px solid #e2e8f0", borderRadius: 12, padding: "10px 14px", display: "inline-flex", alignItems: "center" }}>
+            {showTeamAction ? "Team workspace detected" : `Suggested plan: ${requiredPlanName}`}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 //  NavItem 
-function NavItem({ icon: Icon, label, active, onClick, soon, badge, iconColor = "#6b7280", iconBg = "#f3f4f6" }) {
+function NavItem({ icon: Icon, label, active, onClick, soon, badge, locked, iconColor = "#6b7280", iconBg = "#f3f4f6" }) {
   return (
     <motion.button onClick={!soon ? onClick : undefined}
       whileHover={!soon ? { background: "#f8fafc" } : {}}
@@ -5456,6 +7571,7 @@ function NavItem({ icon: Icon, label, active, onClick, soon, badge, iconColor = 
       </div>
       <span style={{ flex: 1 }}>{label}</span>
       {badge && <span style={{ fontSize: 10, fontWeight: 700, background: "#ef4444", color: "white", padding: "2px 7px", borderRadius: 20 }}>{badge}</span>}
+      {locked && <span style={{ fontSize: 9, fontWeight: 800, color: "#b45309", background: "#fffbeb", padding: "2px 7px", borderRadius: 999, border: "1px solid #fde68a" }}>UPGRADE</span>}
       {soon && <span style={{ fontSize: 9, fontWeight: 700, color: "#94a3b8", background: "#f1f5f9", padding: "2px 7px", borderRadius: 5, border: "1px solid #e2e8f0" }}>SOON</span>}
     </motion.button>
   );
@@ -5644,6 +7760,7 @@ export default function Dashboard() {
   const [teamFocusRunId, setTeamFocusRunId] = useState(null);
   const [globalSelectedRunId, setGlobalSelectedRunId] = useState(null);
   const [unreadNotifications, setUnreadNotifications] = useState(0);
+  const seenNotificationIdsRef = useRef(new Set());
   const [activeTeamId, setActiveTeamId] = useState(() => localStorage.getItem("bugaudit:active-team-id") || "");
 
   useEffect(() => {
@@ -5651,22 +7768,70 @@ export default function Dashboard() {
     return () => document.body.classList.remove("dashboard-shell");
   }, []);
 
+  const promptToolUpgrade = useCallback(async (toolId) => {
+    const accessContext = getToolAccessContext(creditsData, toolId);
+    if (accessContext.canManageTeamCredits) {
+      if (accessContext.suggestedTeamId) setActiveTeamId(accessContext.suggestedTeamId);
+      setGlobalScanToast({ message: getToolAccessMessage(creditsData, toolId), type: "warning" });
+      setPage("teams");
+      setShowCommandPalette(false);
+      setCommandQuery("");
+      return;
+    }
+    if (accessContext.canRequestTeamCredits) {
+      try {
+        await api.post("/team/credits/request", {
+          team_id: accessContext.suggestedTeamId || activeTeamId || null,
+          bucket: accessContext.bucket,
+          amount: 25,
+          reason: `Requested from ${TOOL_DISPLAY_NAMES[toolId] || toolId} workspace`,
+        });
+        if (accessContext.suggestedTeamId) setActiveTeamId(accessContext.suggestedTeamId);
+        setGlobalScanToast({ message: `Requested more ${TOOL_DISPLAY_NAMES[toolId] || toolId} credits from your team admin.`, type: "success" });
+        setPage("teams");
+        setShowCommandPalette(false);
+        setCommandQuery("");
+      } catch (error) {
+        setGlobalScanToast({ message: getScanErrorMessage(error), type: "warning" });
+      }
+      return;
+    }
+    setGlobalScanToast({ message: getUpgradeMessage(toolId), type: "warning" });
+    setShowPricing(true);
+  }, [activeTeamId, creditsData]);
+
   const changePage = useCallback((nextPage) => {
     if (!isDashboardPage(nextPage)) return;
+    const requiredTool = getPageAccessTool(nextPage);
+    if (requiredTool && creditsData && !hasToolAccess(creditsData, requiredTool)) {
+      promptToolUpgrade(requiredTool);
+      return;
+    }
     setPage(nextPage);
     setShowCommandPalette(false);
     setCommandQuery("");
-  }, []);
+  }, [creditsData, promptToolUpgrade]);
 
   const openCodeScanModal = useCallback(() => {
     setScanModalEngine("codescan");
     setShowScanModal(true);
   }, []);
 
+  const handleLogout = useCallback(() => {
+    localStorage.removeItem("token");
+    localStorage.removeItem("user");
+    localStorage.removeItem("bugaudit:dashboard-page");
+    navigate("/login");
+  }, [navigate]);
+
   const openSecurityScanModal = useCallback(() => {
+    if (creditsData && !hasToolAccess(creditsData, "security")) {
+      promptToolUpgrade("security");
+      return;
+    }
     setScanModalEngine("security");
     setShowScanModal(true);
-  }, []);
+  }, [creditsData, promptToolUpgrade]);
 
   const fetchUser = useCallback(async () => {
     const token = localStorage.getItem("token");
@@ -5749,6 +7914,16 @@ export default function Dashboard() {
     try {
       const data = await api.get("/notifications");
       setUnreadNotifications(Number(data?.unread_count ?? 0));
+      const items = Array.isArray(data?.items) ? data.items : [];
+      const nextIds = new Set(items.map((item) => String(item?.id || "")));
+      const newestUnread = items.find((item) => !item?.read && !seenNotificationIdsRef.current.has(String(item?.id || "")));
+      if (seenNotificationIdsRef.current.size > 0 && newestUnread) {
+        setGlobalScanToast({
+          message: newestUnread.title || newestUnread.message || "A new notification is ready",
+          type: newestUnread.level === "warning" ? "warning" : newestUnread.level === "error" ? "error" : "info",
+        });
+      }
+      seenNotificationIdsRef.current = nextIds;
     } catch (_) {
       setUnreadNotifications(0);
     }
@@ -5763,6 +7938,24 @@ export default function Dashboard() {
     fetchCredits();
     fetchNotificationsSummary();
   }, [fetchCredits, fetchNotificationsSummary, fetchUser]);
+
+  useEffect(() => {
+    const pollNotifications = () => {
+      if (document.visibilityState === "hidden") return;
+      fetchNotificationsSummary();
+    };
+    const intervalId = setInterval(pollNotifications, 12000);
+    const onVisibilityChange = () => {
+      if (document.visibilityState === "visible") {
+        fetchNotificationsSummary();
+      }
+    };
+    document.addEventListener("visibilitychange", onVisibilityChange);
+    return () => {
+      clearInterval(intervalId);
+      document.removeEventListener("visibilitychange", onVisibilityChange);
+    };
+  }, [fetchNotificationsSummary]);
 
   const checkHealth = useCallback(() => {
     setHealthLoading(true);
@@ -5820,9 +8013,12 @@ export default function Dashboard() {
   const pageLabel = DASHBOARD_PAGE_META[page]?.label ?? page;
   const activePlan = creditsData?.active_plan;
   const planMeta = activePlan ? PLAN_META[activePlan] : null;
+  const activePageTool = getPageAccessTool(page);
+  const isActivePageLocked = Boolean(activePageTool && creditsData && !hasToolAccess(creditsData, activePageTool));
   const personalCredits = Number(creditsData?.personal_wallet?.remaining ?? creditsData?.scan_credits ?? credits ?? 0);
   const teamWallets = Array.isArray(creditsData?.team_wallets) ? creditsData.team_wallets : [];
   const activeTeamWallet = teamWallets.find((wallet) => wallet.team_id === activeTeamId) || teamWallets[0] || null;
+  const isTeamDashboard = page === "teams";
   const teamCredits = activeTeamWallet
     ? Object.values(activeTeamWallet.remaining || {}).reduce((sum, value) => sum + Number(value ?? 0), 0)
     : teamWallets.reduce((sum, wallet) => sum + Object.values(wallet?.remaining || {}).reduce((inner, value) => inner + Number(value ?? 0), 0), 0);
@@ -5862,6 +8058,24 @@ export default function Dashboard() {
       },
     },
     {
+      id: "open-codepulse",
+      label: "Open CodePulse",
+      description: "Jump into project health analysis and recent baselines",
+      shortcut: "Pulse",
+      icon: Radar,
+      keywords: "codepulse health duplication complexity risk project",
+      run: () => changePage("codepulse"),
+    },
+    {
+      id: "open-supplylens",
+      label: "Open SupplyLens",
+      description: "Review SBOM generation, dependencies, and CycloneDX exports",
+      shortcut: "SBOM",
+      icon: Package,
+      keywords: "supplylens sbom dependencies purl cyclonedx licenses",
+      run: () => changePage("supplylens"),
+    },
+    {
       id: "view-plans",
       label: "Open Pricing",
       description: "Review plans and buy more credits",
@@ -5886,12 +8100,7 @@ export default function Dashboard() {
       shortcut: "Exit",
       icon: LogOut,
       keywords: "logout sign out session exit",
-      run: () => {
-        localStorage.removeItem("token");
-        localStorage.removeItem("user");
-        localStorage.removeItem("bugaudit:dashboard-page");
-        navigate("/login");
-      },
+      run: handleLogout,
     },
   ].filter((action) => {
     const haystack = `${action.label} ${action.description} ${action.keywords}`.toLowerCase();
@@ -5910,6 +8119,25 @@ export default function Dashboard() {
         ::-webkit-scrollbar-thumb { background:#e2e8f0; border-radius:4px; }
         input, select, button { font-family:'Manrope', sans-serif; }
         input:focus, select:focus { outline:none; }
+        select {
+          appearance: none;
+          background-image:
+            linear-gradient(45deg, transparent 50%, #64748b 50%),
+            linear-gradient(135deg, #64748b 50%, transparent 50%),
+            linear-gradient(to right, transparent, transparent);
+          background-position:
+            calc(100% - 18px) calc(50% - 3px),
+            calc(100% - 12px) calc(50% - 3px),
+            calc(100% - 2.5rem) 0.4rem;
+          background-size: 6px 6px, 6px 6px, 1px 70%;
+          background-repeat: no-repeat;
+          padding-right: 40px;
+          transition: border-color 0.18s ease, box-shadow 0.18s ease, transform 0.18s ease;
+        }
+        select:hover {
+          border-color: #cbd5e1;
+          box-shadow: 0 10px 24px rgba(15,23,42,0.06);
+        }
         input[type=range] { -webkit-appearance: none; appearance: none; }
         input[type=range]::-webkit-slider-thumb {
           -webkit-appearance: none; width: 20px; height: 20px; border-radius: 50%;
@@ -5993,7 +8221,7 @@ export default function Dashboard() {
       <div style={{ display: "flex", minHeight: "100vh", background: "#f5f6fa", fontFamily: "'Manrope', sans-serif", overflow: "hidden" }}>
 
         {/*  SIDEBAR  */}
-        <nav style={{ width: 228, minWidth: 228, background: "white", borderLeft: "1px solid #2f2f2f", borderRight: "1px solid #2f2f2f", display: "flex", flexDirection: "column", flexShrink: 0, overflowY: "auto", boxShadow: "none", height: "100%" }}>
+        <nav style={{ width: 248, minWidth: 248, background: "white", borderRight: "1px solid #e5e7eb", display: "flex", flexDirection: "column", flexShrink: 0, overflowY: "auto", boxShadow: "0 0 0 1px rgba(148,163,184,0.06)", height: "100%" }}>
 
           <div style={{ padding: "20px 18px 16px", borderBottom: "1px solid #f5f5f5" }}>
             <div style={{ display: "flex", alignItems: "center", gap: 11 }}>
@@ -6001,7 +8229,7 @@ export default function Dashboard() {
                 <BugAuditLogo size={32} />
               </div>
               <div>
-                <div style={{ fontSize: 15, fontWeight: 800, color: "#111827", fontFamily: "'Sora', sans-serif", letterSpacing: "-0.02em" }}>BugAudit</div>
+                <div style={{ fontSize: 15, fontWeight: 800, color: "#111827", fontFamily: "'Sora', sans-serif", letterSpacing: "-0.02em" }}>BugAudit-Engines</div>
                 <div style={{ fontSize: 9, color: "#9ca3af", letterSpacing: "0.12em", textTransform: "uppercase", fontWeight: 700, marginTop: 1 }}>Engine - v3.0</div>
               </div>
             </div>
@@ -6026,23 +8254,26 @@ export default function Dashboard() {
           </div>
 
           <div style={{ padding: "10px 14px 4px" }}>
-            <div style={{ fontSize: 9, fontWeight: 800, letterSpacing: "0.14em", color: "#cbd5e1", textTransform: "uppercase", marginBottom: 8, paddingLeft: 10 }}>Menu</div>
+            <div style={{ fontSize: 9, fontWeight: 800, letterSpacing: "0.14em", color: "#cbd5e1", textTransform: "uppercase", marginBottom: 8, paddingLeft: 10 }}>Workspace</div>
             <NavItem icon={LayoutDashboard} label="Dashboard"    active={page === "overview"}    onClick={() => changePage("overview")}    iconColor="#2563eb" iconBg="#eff6ff" />
             <NavItem icon={Users}           label="Team Dashboard" active={page === "teams"} onClick={() => changePage("teams")} iconColor="#0f766e" iconBg="#ecfeff" />
-            <NavItem icon={BarChart2}       label="Analytics"    soon                                                                  iconColor="#7c3aed" iconBg="#f5f3ff" />
-            <NavItem icon={Activity}        label="Performance"  active={page === "performance"} onClick={() => changePage("performance")} iconColor="#0891b2" iconBg="#ecfeff" />
-            <NavItem icon={Shield}          label="Code Scans"   active={page === "scans"}       onClick={() => changePage("scans")}       iconColor="#16a34a" iconBg="#f0fdf4" />
-            <NavItem icon={ScanLine}        label="Security"     active={page === "security"}    onClick={() => changePage("security")}    iconColor="#0f766e" iconBg="#ecfeff" />
-            <NavItem icon={Sparkles}        label="Helios AI"    active={page === "helios"}      onClick={() => changePage("helios")}      iconColor="#0891b2" iconBg="#ecfeff" />
-            <NavItem icon={Users}           label="Customers"    soon                                                                  iconColor="#d97706" iconBg="#fffbeb" />
             <NavItem icon={FileText}        label="Reports"      active={page === "reports"} onClick={() => changePage("reports")} iconColor="#6b7280" iconBg="#f9fafb" />
             <NavItem icon={Bell}            label="Notifications" active={page === "notifications"} onClick={() => changePage("notifications")} badge={notificationBadge} iconColor="#dc2626" iconBg="#fef2f2" />
+          </div>
+
+          <div style={{ padding: "4px 14px" }}>
+            <div style={{ fontSize: 9, fontWeight: 800, letterSpacing: "0.14em", color: "#cbd5e1", textTransform: "uppercase", marginBottom: 8, paddingLeft: 10 }}>Engines</div>
+            <NavItem icon={Activity}        label="Performance"  active={page === "performance"} onClick={() => changePage("performance")} locked={Boolean(creditsData && !hasToolAccess(creditsData, "performance"))} iconColor="#0891b2" iconBg="#ecfeff" />
+            <NavItem icon={Shield}          label="Code Scans"   active={page === "scans"}       onClick={() => changePage("scans")}       locked={Boolean(creditsData && !hasToolAccess(creditsData, "codescan"))} iconColor="#16a34a" iconBg="#f0fdf4" />
+            <NavItem icon={ScanLine}        label="Security"     active={page === "security"}    onClick={() => changePage("security")}    locked={Boolean(creditsData && !hasToolAccess(creditsData, "security"))} iconColor="#0f766e" iconBg="#ecfeff" />
+            <NavItem icon={Radar}           label="Beta CodePulse"    active={page === "codepulse"}   onClick={() => changePage("codepulse")}   locked={Boolean(creditsData && !hasToolAccess(creditsData, "codepulse"))} iconColor="#0f766e" iconBg="#ecfeff" />
+            <NavItem icon={Package}         label="Beta SupplyLens"   active={page === "supplylens"}  onClick={() => changePage("supplylens")}  locked={Boolean(creditsData && !hasToolAccess(creditsData, "supplylens"))} iconColor="#c2410c" iconBg="#fff7ed" />
+            <NavItem icon={Sparkles}        label="Helios AI"    active={page === "helios"}      onClick={() => changePage("helios")}      locked={Boolean(creditsData && !hasToolAccess(creditsData, "helios"))} iconColor="#0891b2" iconBg="#ecfeff" />
           </div>
 
           <div style={{ padding: "4px 14px 12px" }}>
             <div style={{ fontSize: 9, fontWeight: 800, letterSpacing: "0.14em", color: "#cbd5e1", textTransform: "uppercase", marginBottom: 8, paddingLeft: 10 }}>Account</div>
             <NavItem icon={CreditCard} label="Billing & Credits" active={page === "billing"} onClick={() => changePage("billing")} iconColor="#7c3aed" iconBg="#f5f3ff" />
-            <NavItem icon={Settings}   label="Settings"          soon iconColor="#6b7280" iconBg="#f3f4f6" />
           </div>
 
           <CreditsWidget credits={credits} loading={creditsLoading} activePlan={activePlan} creditsData={creditsData} />
@@ -6127,36 +8358,37 @@ export default function Dashboard() {
             flexShrink: 0, boxShadow: "0 1px 4px rgba(0,0,0,0.04)"
           }}>
             <div style={{ display: "flex", alignItems: "center", gap: 8, minWidth: 0 }}>
-              <span style={{ fontSize: 12, color: "#9ca3af", fontWeight: 500 }}>BugAudit</span>
+              <span style={{ fontSize: 12, color: "#9ca3af", fontWeight: 500 }}>BugAudit-Engines</span>
               <ChevronRight size={13} color="#d1d5db" />
               <span style={{ fontSize: 13, color: "#111827", fontWeight: 700, fontFamily: "'Sora', sans-serif", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{pageLabel}</span>
             </div>
 
             <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", justifyContent: "flex-end", justifySelf: "end", minWidth: 0, maxWidth: "100%" }}>
               
-              <motion.button onClick={() => changePage("billing")} whileHover={{ scale: 1.02 }}
-                style={{ display: "flex", alignItems: "center", gap: 6, background: "#f0fdf4", border: "1px solid #bbf7d0", borderRadius: 10, padding: "7px 12px", cursor: "pointer" }}>
-                <ZapIcon size={12} color="#16a34a" />
-                <span style={{ fontSize: 12, color: "#15803d", fontWeight: 700, fontFamily: "'Sora', sans-serif" }}>
-                  {creditsLoading ? "..." : personalCredits.toLocaleString()}
-                </span>
-                <span style={{ fontSize: 11, color: "#6b7280", fontWeight: 500 }}>personal credits</span>
-              </motion.button>
+              {isTeamDashboard ? (
+                <motion.button onClick={() => changePage("teams")} whileHover={{ scale: 1.02 }}
+                  style={{ display: "flex", alignItems: "center", gap: 6, background: "#eff6ff", border: "1px solid #bfdbfe", borderRadius: 10, padding: "7px 12px", cursor: "pointer" }}>
+                  <Users size={12} color="#2563eb" />
+                  <span style={{ fontSize: 12, color: "#1d4ed8", fontWeight: 700, fontFamily: "'Sora', sans-serif" }}>
+                    {creditsLoading ? "..." : teamCredits.toLocaleString()}
+                  </span>
+                  <span style={{ fontSize: 11, color: "#6b7280", fontWeight: 500 }}>team credits</span>
+                </motion.button>
+              ) : (
+                <motion.button onClick={() => changePage("billing")} whileHover={{ scale: 1.02 }}
+                  style={{ display: "flex", alignItems: "center", gap: 6, background: "#f0fdf4", border: "1px solid #bbf7d0", borderRadius: 10, padding: "7px 12px", cursor: "pointer" }}>
+                  <ZapIcon size={12} color="#16a34a" />
+                  <span style={{ fontSize: 12, color: "#15803d", fontWeight: 700, fontFamily: "'Sora', sans-serif" }}>
+                    {creditsLoading ? "..." : personalCredits.toLocaleString()}
+                  </span>
+                  <span style={{ fontSize: 11, color: "#6b7280", fontWeight: 500 }}>personal credits</span>
+                </motion.button>
+              )}
 
-              <motion.button onClick={() => changePage("teams")} whileHover={{ scale: 1.02 }}
-                style={{ display: "flex", alignItems: "center", gap: 6, background: "#eff6ff", border: "1px solid #bfdbfe", borderRadius: 10, padding: "7px 12px", cursor: "pointer" }}>
-                <Users size={12} color="#2563eb" />
-                <span style={{ fontSize: 12, color: "#1d4ed8", fontWeight: 700, fontFamily: "'Sora', sans-serif" }}>
-                  {creditsLoading ? "..." : teamCredits.toLocaleString()}
-                </span>
-                <span style={{ fontSize: 11, color: "#6b7280", fontWeight: 500 }}>team credits</span>
-              </motion.button>
-
-              {teamWallets.length > 0 && (
+              {isTeamDashboard && teamWallets.length > 0 ? (
                 <div style={{ width: 220, flexShrink: 0 }}>
                   <DropdownComponent
                     title=""
-                    subtitle=""
                     options={teamWallets.map((wallet) => ({
                       id: wallet.team_id,
                       label: wallet.team_name || "Team workspace",
@@ -6166,6 +8398,10 @@ export default function Dashboard() {
                     value={activeTeamWallet?.team_id || activeTeamId}
                     placeholder="Switch team"
                     currentSelectionLabel="Active team"
+                    descriptionText="Keep the current team workspace visible while you move through the dashboard."
+                    searchPlaceholder="Search team workspaces..."
+                    emptyTitle="No team workspaces"
+                    emptyBody="Create or join a workspace to start using team credits."
                     onSelect={(option) => {
                       const nextTeamId = String(option.id);
                       setActiveTeamId(nextTeamId);
@@ -6174,7 +8410,7 @@ export default function Dashboard() {
                     }}
                   />
                 </div>
-              )}
+              ) : null}
 
               {activePlan && planMeta && (
                 <motion.button onClick={() => changePage("billing")} whileHover={{ scale: 1.02 }}
@@ -6187,13 +8423,7 @@ export default function Dashboard() {
               <motion.button onClick={() => changePage("teams")} whileHover={{ scale: 1.02 }}
                 style={{ display: "flex", alignItems: "center", gap: 6, background: "#ecfeff", border: "1px solid #a5f3fc", borderRadius: 10, padding: "7px 12px", cursor: "pointer" }}>
                 <Users size={12} color="#0f766e" />
-                <span style={{ fontSize: 12, color: "#0f766e", fontWeight: 700 }}>Teams</span>
-              </motion.button>
-
-              <motion.button onClick={() => setShowCommandPalette(true)} whileHover={{ scale: 1.02 }}
-                style={{ display: "flex", alignItems: "center", gap: 7, background: "#fff", border: "1px solid #e2e8f0", borderRadius: 10, padding: "7px 12px", cursor: "pointer" }}>
-                <Command size={13} color="#4f46e5" />
-                <span style={{ fontSize: 11, color: "#475569", fontWeight: 700 }}>Quick Actions</span>
+                <span style={{ fontSize: 12, color: "#0f766e", fontWeight: 700 }}>Team Dashboard</span>
               </motion.button>
 
               <div style={{ display: "flex", alignItems: "center", gap: 6, background: health ? "#f0fdf4" : "#fef2f2", border: `1px solid ${health ? "#bbf7d0" : "#fecaca"}`, borderRadius: 10, padding: "7px 12px" }}>
@@ -6210,6 +8440,12 @@ export default function Dashboard() {
                     {notificationBadge}
                   </span>
                 )}
+              </motion.button>
+
+              <motion.button onClick={handleLogout} whileHover={{ scale: 1.02 }}
+                style={{ display: "flex", alignItems: "center", gap: 7, background: "#fff7ed", border: "1px solid #fdba74", borderRadius: 10, padding: "8px 12px", cursor: "pointer", flexShrink: 0 }}>
+                <LogOut size={13} color="#c2410c" />
+                <span style={{ fontSize: 12, color: "#9a3412", fontWeight: 800 }}>Logout</span>
               </motion.button>
 
               <div style={{ display: "flex", alignItems: "center", gap: 9, padding: "5px 12px 5px 5px", background: "#f8fafc", border: "1px solid #e5e7eb", borderRadius: 12, cursor: "pointer", flexShrink: 0, maxWidth: "min(100%, 240px)" }}>
@@ -6232,7 +8468,22 @@ export default function Dashboard() {
           <div style={{ flex: 1, overflowY: "auto", overflowX: "hidden", padding: "24px clamp(16px, 2vw, 28px)" }}>
             <div style={dashboardContentShellStyle}>
               <AnimatePresence mode="wait">
-                {page === "overview" && (
+                {isActivePageLocked && (
+                  <LockedWorkspacePage
+                    key={`locked-${page}`}
+                    toolId={activePageTool}
+                    currentPlan={activePlan}
+                    creditsData={creditsData}
+                    onUpgrade={() => setShowPricing(true)}
+                    onOpenTeamDashboard={() => {
+                      const accessContext = getToolAccessContext(creditsData, activePageTool);
+                      if (accessContext?.suggestedTeamId) setActiveTeamId(accessContext.suggestedTeamId);
+                      setPage("teams");
+                    }}
+                    onRequestTeamCredits={() => promptToolUpgrade(activePageTool)}
+                  />
+                )}
+                {!isActivePageLocked && page === "overview" && (
                   <OverviewPage
                     key="overview"
                     setPage={changePage}
@@ -6244,9 +8495,10 @@ export default function Dashboard() {
                     creditsData={creditsData}
                     creditsLoading={creditsLoading}
                     currentUser={user}
+                    onToolBlocked={promptToolUpgrade}
                   />
                 )}
-                {page === "teams" && (
+                {!isActivePageLocked && page === "teams" && (
                   <TeamDashboard
                     key="teams"
                     creditsData={creditsData}
@@ -6262,17 +8514,23 @@ export default function Dashboard() {
                     }}
                   />
                 )}
-                {page === "performance" && <PerfHistoryPage key="performance" />}
-                {page === "scans" && (
+                {!isActivePageLocked && page === "performance" && <PerfHistoryPage key="performance" />}
+                {!isActivePageLocked && page === "scans" && (
                   <ScanHistoryPage key="scans" onNewScan={openCodeScanModal} onRefreshCredits={fetchCredits} currentUser={user} />
                 )}
-                {page === "security" && (
+                {!isActivePageLocked && page === "security" && (
                   <SecurityPage key="security" onNewAudit={openSecurityScanModal} onRefreshCredits={fetchCredits} currentUser={user} />
                 )}
-                {page === "helios" && (
+                {!isActivePageLocked && page === "codepulse" && (
+                  <CodePulsePage key="codepulse" creditsData={creditsData} onRefreshCredits={fetchCredits} />
+                )}
+                {!isActivePageLocked && page === "supplylens" && (
+                  <SupplyLensPage key="supplylens" creditsData={creditsData} onRefreshCredits={fetchCredits} />
+                )}
+                {!isActivePageLocked && page === "helios" && (
                   <HeliosPage key="helios" creditsData={creditsData} onRefreshCredits={fetchCredits} />
                 )}
-                {page === "billing" && (
+                {!isActivePageLocked && page === "billing" && (
                   <BillingPage
                     key="billing"
                     credits={credits}
@@ -6283,8 +8541,8 @@ export default function Dashboard() {
                     onOpenScans={() => changePage("scans")}
                   />
                 )}
-                {page === "reports" && <ReportsPage key="reports" currentUser={user} />}
-                {page === "notifications" && (
+                {!isActivePageLocked && page === "reports" && <ReportsPage key="reports" currentUser={user} />}
+                {!isActivePageLocked && page === "notifications" && (
                   <NotificationsPage
                     key="notifications"
                     onUnreadCountChange={setUnreadNotifications}

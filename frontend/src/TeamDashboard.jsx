@@ -16,6 +16,8 @@ import {
   Search,
   Shield,
   Sparkles,
+  Package,
+  Radar,
   Users,
   Zap,
   ScanLine,
@@ -41,7 +43,7 @@ async function parseResponse(response) {
     }
   }
   if (!response.ok) {
-    const message = typeof data === "string" ? data : data?.detail ?? data?.error ?? "Request failed";
+    const message = typeof data === "string" ? data : data?.detail?.message ?? data?.detail ?? data?.error ?? "Request failed";
     throw new Error(message);
   }
   return data;
@@ -65,6 +67,8 @@ const api = {
 
 const bucketMeta = {
   codescan: { label: "Code", icon: Shield, color: "#2563eb", bg: "#eff6ff" },
+  codepulse: { label: "CodePulse", icon: Radar, color: "#0f766e", bg: "#ecfeff" },
+  supplylens: { label: "SupplyLens", icon: Package, color: "#c2410c", bg: "#fff7ed" },
   security: { label: "Security", icon: ScanLine, color: "#16a34a", bg: "#f0fdf4" },
   performance: { label: "Performance", icon: Activity, color: "#d97706", bg: "#fffbeb" },
   helios: { label: "Helios", icon: Sparkles, color: "#0891b2", bg: "#ecfeff" },
@@ -253,6 +257,8 @@ const [teamNames, setTeamNames] = useState([""]);
   const isAdmin = Boolean(team?.is_admin);
   const reports = team?.reports ?? [];
   const members = team?.members ?? [];
+  const creditRequests = team?.credit_requests ?? [];
+  const myCreditRequests = team?.my_credit_requests ?? [];
 
   const filteredReports = useMemo(() => {
     return reports.filter((report) => {
@@ -261,7 +267,7 @@ const [teamNames, setTeamNames] = useState([""]);
       if (!matchesQuery) return false;
       if (reportFilter === "pending") return report.approval_status === "pending";
       if (reportFilter === "critical") return Number(report.summary?.critical_issues ?? 0) > 0;
-      if (reportFilter === "assigned") return Number(report.issue_assignment_count ?? 0) > 0;
+      if (reportFilter === "assigned") return Boolean(report.assigned_to_current_user) || Number(report.issue_assignment_count ?? 0) > 0;
       return true;
     });
   }, [reportFilter, reportQuery, reports]);
@@ -276,6 +282,11 @@ const [teamNames, setTeamNames] = useState([""]);
     await navigator.clipboard.writeText(team.join_code);
     setCopied(true);
     setTimeout(() => setCopied(false), 1500);
+  };
+
+  const scrollToMember = (memberId) => {
+    const target = document.querySelector(`[data-member-card-id="${memberId}"]`);
+    if (target) target.scrollIntoView({ behavior: "smooth", block: "center" });
   };
 
   if (loading) {
@@ -357,7 +368,7 @@ const [teamNames, setTeamNames] = useState([""]);
             <div style={{ minWidth: 280, width: "min(420px, 100%)" }}>
               <DropdownComponent
                 title="Active workspace"
-                subtitle=""
+                descriptionText="Switch teams quickly and keep the current workspace pinned across dashboard pages."
                 options={teams.map((item) => ({
                   id: item.id,
                   label: item.name,
@@ -378,17 +389,17 @@ onAddNew={async (name) => {
     api.post("/team/create", { name })
   );
 }}
-fullscreen={false}
-showThemeToggle={false}
-defaultDark={false}
                 currentSelectionLabel="Active team"
+                searchPlaceholder="Search team workspaces..."
+                emptyTitle="No team matches"
+                emptyBody="Search by workspace name or clear the search to browse every team."
                 className="shadow-none"
               />
             </div>
             <div style={{ display: "none" }}>
               <select value={activeTeamId} onChange={(event) => { setActiveTeamId(event.target.value); fetchDashboard(event.target.value); }} style={{ ...inputStyle, paddingRight: 38 }}>
                 {teams.map((item) => (
-                  <option key={item.id} value={item.id}>{item.name} {item.is_admin ? "• Admin" : "• Member"}</option>
+                  <option key={item.id} value={item.id}>{item.name} {item.is_admin ? "- Admin" : "- Member"}</option>
                 ))}
               </select>
               <ChevronDown size={14} color="#94a3b8" style={{ position: "absolute", right: 12, top: "50%", transform: "translateY(-50%)", pointerEvents: "none" }} />
@@ -446,12 +457,12 @@ defaultDark={false}
   </div>
   <div style={{ fontSize: 12, color: "#64748b", lineHeight: 1.6, marginBottom: 12 }}>
     {data?.plan?.team_limit === "Unlimited" 
-      ? `✓ You have ${data?.plan?.team_limit} team creation slots. Add multiple names below — each gets its own invite code and member allocations.`
+      ? `You have ${data?.plan?.team_limit} team creation slots. Add multiple names below - each gets its own invite code and member allocations.`
       : `You can create up to ${data?.plan?.team_limit || 1} team(s). Currently created: ${teams.filter((t) => t.is_admin).length}/${data?.plan?.team_limit || 1}.`}
   </div>
   {data?.plan?.team_limit === "Unlimited" && (
     <div style={{ background: "#f0fdf4", border: "1px solid #bbf7d0", borderRadius: 10, padding: "10px 12px", marginBottom: 14, display: "flex", alignItems: "center", gap: 8 }}>
-      <div style={{ width: 20, height: 20, borderRadius: "50%", background: "#86efac", display: "flex", alignItems: "center", justifyContent: "center", color: "#166534", fontWeight: 800, fontSize: 12 }}>✓</div>
+      <div style={{ width: 20, height: 20, borderRadius: "50%", background: "#86efac", display: "flex", alignItems: "center", justifyContent: "center", color: "#166534", fontWeight: 800, fontSize: 12 }}>OK</div>
       <span style={{ fontSize: 11, fontWeight: 700, color: "#166534" }}>Unlimited team creation - {data?.plan?.active_plan_name} plan</span>
     </div>
   )}
@@ -567,10 +578,24 @@ defaultDark={false}
                 {isAdmin ? `Invite teammates with ${team.join_code}. Team credits stay separate from every member's personal wallet.` : "This card shows the credits available to you inside the selected team, separate from your personal billing wallet."}
               </div>
               <BucketBars values={activeWallet?.remaining || team.current_wallet?.remaining || team.unallocated_pool} emphasize />
-              <div style={{ marginTop: 14, paddingTop: 14, borderTop: "1px solid #e5e7eb" }}>
-                <div style={{ fontSize: 12, fontWeight: 800, color: "#111827", marginBottom: 8 }}>Personal wallet snapshot</div>
-                <BucketBars values={creditsData?.credit_allocations} />
-              </div>
+              {isAdmin ? (
+                <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(170px, 1fr))", gap: 10, marginTop: 14, paddingTop: 14, borderTop: "1px solid #e5e7eb" }}>
+                  <div style={{ borderRadius: 12, background: "#f8fafc", padding: "12px 14px" }}>
+                    <div style={{ fontSize: 10, fontWeight: 800, color: "#94a3b8", textTransform: "uppercase", letterSpacing: "0.08em" }}>Admin Pool</div>
+                    <div style={{ fontSize: 22, fontWeight: 800, color: "#111827", marginTop: 8, fontFamily: "'Sora', sans-serif" }}>
+                      {Object.values(team.pool || {}).reduce((sum, value) => sum + Number(value ?? 0), 0).toLocaleString()}
+                    </div>
+                    <div style={{ fontSize: 12, color: "#64748b", marginTop: 4 }}>Credits owned by the admin wallet</div>
+                  </div>
+                  <div style={{ borderRadius: 12, background: "#f8fafc", padding: "12px 14px" }}>
+                    <div style={{ fontSize: 10, fontWeight: 800, color: "#94a3b8", textTransform: "uppercase", letterSpacing: "0.08em" }}>Unallocated</div>
+                    <div style={{ fontSize: 22, fontWeight: 800, color: "#111827", marginTop: 8, fontFamily: "'Sora', sans-serif" }}>
+                      {Object.values(team.unallocated_pool || {}).reduce((sum, value) => sum + Number(value ?? 0), 0).toLocaleString()}
+                    </div>
+                    <div style={{ fontSize: 12, color: "#64748b", marginTop: 4 }}>Still available to assign</div>
+                  </div>
+                </div>
+              ) : null}
             </div>
 
             <div style={cardStyle}>
@@ -604,17 +629,82 @@ defaultDark={false}
           <div style={{ ...cardStyle, marginBottom: 18 }}>
             <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, marginBottom: 14, flexWrap: "wrap" }}>
               <div>
-                <div style={{ fontSize: 15, fontWeight: 800, color: "#111827" }}>Members and allocations</div>
-                <div style={{ fontSize: 12, color: "#64748b", marginTop: 4 }}>Keep personal credits and team credits distinct while adjusting member access team by team.</div>
+                <div style={{ fontSize: 15, fontWeight: 800, color: "#111827" }}>Team Credit Allocation</div>
+                <div style={{ fontSize: 12, color: "#64748b", marginTop: 4 }}>
+                  {isAdmin
+                    ? "Split your total credits across as many teams as you need, then route that team budget down to members."
+                    : "This workspace shows the team-only allocations available to each member."}
+                </div>
+              </div>
+            </div>
+            <div style={{ border: "1px solid #e5e7eb", borderRadius: 16, padding: 16, background: "#fcfcff", marginBottom: 14 }}>
+              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, marginBottom: 12, flexWrap: "wrap" }}>
+                <div>
+                  <div style={{ fontSize: 14, fontWeight: 800, color: "#111827" }}>Workspace budget</div>
+                  <div style={{ fontSize: 12, color: "#64748b", marginTop: 4 }}>
+                    {isAdmin
+                      ? "This is the top-level credit split for the selected team. Example: if you own 3 credits, you can keep 2 here and 1 in another team."
+                      : "This shows the total team budget your admin reserved for this workspace."}
+                  </div>
+                </div>
+                <div style={{ fontSize: 11, fontWeight: 800, color: "#2563eb", background: "#eff6ff", borderRadius: 999, padding: "6px 10px" }}>
+                  {Object.values(team?.team_credit_allocation || {}).reduce((sum, value) => sum + Number(value ?? 0), 0).toLocaleString()} assigned to this team
+                </div>
+              </div>
+              <div data-team-allocation="workspace">
+                <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(130px, 1fr))", gap: 10 }}>
+                  {Object.entries(bucketMeta).map(([bucket, meta]) => (
+                    <div key={`team-budget-${bucket}`} style={{ background: meta.bg, border: `1px solid ${meta.color}20`, borderRadius: 12, padding: "10px 12px" }}>
+                      <div style={{ fontSize: 10, fontWeight: 800, textTransform: "uppercase", letterSpacing: "0.06em", color: "#64748b", marginBottom: 6 }}>{meta.label}</div>
+                      <div style={{ fontSize: 11, color: "#475569", marginBottom: 8 }}>
+                        Wallet {Number(team?.pool?.[bucket] ?? 0).toLocaleString()}
+                      </div>
+                      <input
+                        type="number"
+                        min="0"
+                        defaultValue={team?.team_credit_allocation?.[bucket] ?? team?.pool?.[bucket] ?? 0}
+                        disabled={!isAdmin}
+                        data-team-field={bucket}
+                        style={inputStyle}
+                        aria-label={`${meta.label} team budget`}
+                      />
+                    </div>
+                  ))}
+                </div>
+                {isAdmin ? (
+                  <div style={{ display: "flex", justifyContent: "space-between", gap: 12, marginTop: 12, alignItems: "center", flexWrap: "wrap" }}>
+                    <div style={{ fontSize: 12, color: "#64748b" }}>
+                      Member allocations inside this team cannot exceed the numbers you save here.
+                    </div>
+                    <ActionButton
+                      onClick={(event) => {
+                        const container = event.currentTarget.closest("[data-team-allocation]");
+                        const payload = {};
+                        Object.keys(bucketMeta).forEach((bucket) => {
+                          const input = container?.querySelector(`[data-team-field="${bucket}"]`);
+                          payload[bucket] = Number(input?.value ?? 0);
+                        });
+                        handleAction("team-budget", () => api.put(`/team/allocation?team_id=${encodeURIComponent(activeTeamId)}`, payload));
+                      }}
+                      disabled={busyKey === "team-budget"}
+                      icon={Zap}
+                    >
+                      {busyKey === "team-budget" ? "Saving split..." : "Save Team Budget"}
+                    </ActionButton>
+                  </div>
+                ) : null}
               </div>
             </div>
             <div style={{ display: "grid", gap: 12 }}>
               {members.map((member) => (
-                <div key={member.id} style={{ border: "1px solid #e5e7eb", borderRadius: 16, padding: 16, background: member.team_role === "admin" ? "#fcfcff" : "white" }}>
+                <div key={member.id} data-member-card-id={member.id} style={{ border: "1px solid #e5e7eb", borderRadius: 16, padding: 16, background: member.team_role === "admin" ? "#fcfcff" : "white" }}>
                   <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, marginBottom: 10 }}>
                     <div>
                       <div style={{ fontSize: 14, fontWeight: 800, color: "#111827" }}>{member.name || member.email || "Unnamed member"}</div>
-                      <div style={{ fontSize: 12, color: "#64748b" }}>{member.email || member.role}</div>
+                      <div style={{ fontSize: 12, color: "#64748b" }}>
+                        {member.email || member.role}
+                        {member.team_role !== "admin" ? ` - ${Number(member.assignment_load ?? 0).toLocaleString()} active assignments` : ""}
+                      </div>
                     </div>
                     <div style={{ fontSize: 11, fontWeight: 800, color: member.team_role === "admin" ? "#7c3aed" : "#0891b2", background: member.team_role === "admin" ? "#f5f3ff" : "#ecfeff", borderRadius: 999, padding: "5px 10px" }}>
                       {member.team_role === "admin" ? "Admin" : "Member"}
@@ -643,6 +733,7 @@ defaultDark={false}
                             min="0"
                             defaultValue={member.allocation?.[bucket] ?? 0}
                             style={inputStyle}
+                            aria-label={`${bucketMeta[bucket]?.label || bucket} allocation`}
                             data-member-field={bucket}
                           />
                         ))}
@@ -670,6 +761,48 @@ defaultDark={false}
               ))}
             </div>
           </div>
+
+          {isAdmin && creditRequests.length ? (
+            <div style={{ ...cardStyle, marginBottom: 18 }}>
+              <div style={{ fontSize: 15, fontWeight: 800, color: "#111827", marginBottom: 6 }}>Pending credit requests</div>
+              <div style={{ fontSize: 12, color: "#64748b", marginBottom: 14 }}>Allocate more credits to the teammate below, then save their allocation. Requests auto-clear once the new total is met.</div>
+              <div style={{ display: "grid", gap: 12 }}>
+                {creditRequests.map((request) => (
+                  <div key={request.id} style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, padding: 14, border: "1px solid #e5e7eb", borderRadius: 16 }}>
+                    <div>
+                      <div style={{ fontSize: 14, fontWeight: 800, color: "#111827" }}>{request.name || request.email || request.user_id}</div>
+                      <div style={{ fontSize: 12, color: "#64748b", marginTop: 4 }}>
+                        Requested +{Number(request.amount ?? 0).toLocaleString()} {bucketMeta[request.bucket]?.label || request.bucket} credits
+                      </div>
+                      {request.reason ? <div style={{ fontSize: 12, color: "#475569", marginTop: 6 }}>{request.reason}</div> : null}
+                    </div>
+                    <ActionButton onClick={() => scrollToMember(request.user_id)} icon={ArrowRight}>
+                      Review Allocation
+                    </ActionButton>
+                  </div>
+                ))}
+              </div>
+            </div>
+          ) : null}
+
+          {!isAdmin && myCreditRequests.length ? (
+            <div style={{ ...cardStyle, marginBottom: 18, background: "#fffbeb", border: "1px solid #fde68a" }}>
+              <div style={{ fontSize: 15, fontWeight: 800, color: "#111827", marginBottom: 6 }}>Your pending credit requests</div>
+              <div style={{ fontSize: 12, color: "#92400e", marginBottom: 14 }}>These requests are waiting for the team admin to raise your allocation.</div>
+              <div style={{ display: "grid", gap: 10 }}>
+                {myCreditRequests.map((request) => (
+                  <div key={request.id} style={{ padding: 12, borderRadius: 14, background: "rgba(255,255,255,0.72)", border: "1px solid #fcd34d" }}>
+                    <div style={{ fontSize: 13, fontWeight: 800, color: "#111827" }}>
+                      +{Number(request.amount ?? 0).toLocaleString()} {bucketMeta[request.bucket]?.label || request.bucket} credits requested
+                    </div>
+                    <div style={{ fontSize: 12, color: "#92400e", marginTop: 4 }}>
+                      Current allocation: {Number(request.allocation_snapshot ?? 0).toLocaleString()} | Requested total: {Number(request.requested_total ?? 0).toLocaleString()}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          ) : null}
 
           {isAdmin && team.pending_requests.length ? (
             <div style={{ ...cardStyle, marginBottom: 18 }}>
@@ -742,7 +875,9 @@ defaultDark={false}
 
             <div style={{ display: "grid", gap: 12 }}>
               {filteredReports.length === 0 ? (
-                <div style={{ color: "#64748b", fontSize: 13 }}>No reports match this team view yet.</div>
+                <div style={{ borderRadius: 16, border: "1px dashed #cbd5e1", background: "#f8fafc", padding: "18px 20px", color: "#64748b", fontSize: 13 }}>
+                  No reports match this view yet. Try clearing the filters, open a team scan, or assign an issue so it appears here with the next step highlighted.
+                </div>
               ) : (
                 filteredReports.map((report) => {
                   const highlight = focusRunId && report.run_id === focusRunId;
@@ -766,6 +901,21 @@ defaultDark={false}
                           <div style={{ fontSize: 16, fontWeight: 800, color: "#111827" }}>{report.display_name}</div>
                           <div style={{ fontSize: 12, color: "#64748b", marginTop: 4 }}>
                             {report.owner_name || report.owner_email || "Unknown owner"} - {report.engine === "security" ? "Security Audit" : "Code Scan"} - {report.status} - {report.credit_source === "team" ? "Team credits" : "Personal credits"}
+                          </div>
+                          <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 10 }}>
+                            {report.assigned_to_current_user ? (
+                              <span style={{ fontSize: 11, fontWeight: 800, color: "#166534", background: "#f0fdf4", border: "1px solid #bbf7d0", borderRadius: 999, padding: "5px 10px" }}>
+                                Assigned to you
+                              </span>
+                            ) : null}
+                            <span style={{ fontSize: 11, fontWeight: 800, color: "#475569", background: "#f8fafc", border: "1px solid #e5e7eb", borderRadius: 999, padding: "5px 10px" }}>
+                              Next step: {report.primary_action || "Open report"}
+                            </span>
+                            {isAdmin && report.recommended_developer_name ? (
+                              <span style={{ fontSize: 11, fontWeight: 800, color: "#1d4ed8", background: "#eff6ff", border: "1px solid #bfdbfe", borderRadius: 999, padding: "5px 10px" }}>
+                                Suggested assignee: {report.recommended_developer_name}
+                              </span>
+                            ) : null}
                           </div>
                         </div>
                         <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>

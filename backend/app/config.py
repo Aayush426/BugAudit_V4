@@ -53,6 +53,18 @@ class Settings(BaseSettings):
     PERFORMANCE_STORAGE: str = str(STORAGE_BASE_DIR / "performance_runs")
     JMETER_PATH: str = r"C:\Users\Aayush\Downloads\apache-jmeter-5.6.3\apache-jmeter-5.6.3\bin\jmeter.bat"
 
+    # Helios / Ollama
+    OLLAMA_BASE_URL: str = "http://localhost:11434"
+    OLLAMA_MODEL: str = "codellama:7b"
+    OLLAMA_REQUEST_TIMEOUT_SECONDS: float = 240.0
+    OLLAMA_MAX_RETRIES: int = 2
+    OLLAMA_RETRY_DELAY_SECONDS: float = 3.0
+
+    # DevSecOps uploads
+    DEVSECOPS_MULTIPART_MAX_FILES: int = 10000
+    DEVSECOPS_MULTIPART_MAX_FIELDS: int = 20000
+    DEVSECOPS_UPLOAD_MAX_BYTES: int = 1_073_741_824
+
     class Config:
         env_file = str(BASE_DIR / ".env")
         extra = "ignore"

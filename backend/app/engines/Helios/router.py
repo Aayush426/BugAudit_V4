@@ -15,9 +15,10 @@ from app.credit_utils import apply_bucket_spend, get_bucket_balance
 from app.database import get_db
 from app.engines.Helios import HeliosInput, HeliosIssue, HeliosReport, get_helios_service
 from app.engines.Helios.report import generate_helios_report
+from app.plan_access import build_team_credit_error, require_tool_access
 from app.security import get_current_user
 from app.services.notifications import create_notification
-from app.team_utils import compute_member_usage, get_team_for_user, get_user_teams, normalize_member_allocation
+from app.team_utils import compute_member_usage, get_active_plan_snapshot, get_team_for_user, get_user_teams, normalize_member_allocation
 
 router = APIRouter()
 HELIOS_BASE_COST = 35
@@ -342,7 +343,7 @@ def _build_local_report(body: AnalyzeRequest, reason: str = "") -> HeliosReport:
         "Use the original scan report for raw evidence and exact file references.",
     ]
     if reason:
-        actions.append("The local fallback report was used because the LLM response could not be parsed.")
+        actions.append(f"The local fallback report was used because Helios could not complete the LLM analysis: {reason}")
     return HeliosReport(
         summary=(
             f"Helios generated a fallback intelligence report for {body.project_name or body.audit_id or 'this audit'} "
@@ -367,15 +368,46 @@ async def _resolve_billing(db, current_user: dict, body: AnalyzeRequest, cost: i
             usage = await compute_member_usage(db, str(team["_id"]), user_id)
             remaining = max(allocation.get("helios", 0) - usage.get("helios", 0), 0)
             if remaining < cost:
-                raise HTTPException(403, f"Not enough team Helios credits allocated (Remaining: {remaining}, Required: {cost})")
+                raise HTTPException(
+                    403,
+                    build_team_credit_error(
+                        "helios",
+                        team_id=str(team["_id"]),
+                        team_name=team.get("name"),
+                        team_role="member",
+                        remaining=remaining,
+                        required=cost,
+                    ),
+                )
             admin_user = await db.users.find_one({"_id": ObjectId(admin_user_id)})
             if not admin_user:
                 raise HTTPException(404, "Team admin not found")
             if get_bucket_balance(admin_user, "helios") < cost:
-                raise HTTPException(403, "Not enough Helios credits in the team admin wallet")
+                raise HTTPException(
+                    403,
+                    build_team_credit_error(
+                        "helios",
+                        team_id=str(team["_id"]),
+                        team_name=team.get("name"),
+                        team_role="member",
+                        remaining=remaining,
+                        required=cost,
+                        reason="team_budget_required",
+                    ),
+                )
             return team, admin_user, "team"
         if get_bucket_balance(current_user, "helios") < cost:
-            raise HTTPException(403, "Not enough Helios credits in the team admin wallet")
+            raise HTTPException(
+                403,
+                build_team_credit_error(
+                    "helios",
+                    team_id=str(team["_id"]),
+                    team_name=team.get("name"),
+                    team_role="admin",
+                    required=cost,
+                    reason="team_budget_required",
+                ),
+            )
         return team, current_user, "team"
 
     if get_bucket_balance(current_user, "helios") < cost:
@@ -387,6 +419,9 @@ async def _resolve_billing(db, current_user: dict, body: AnalyzeRequest, cost: i
 async def analyze(request: AnalyzeRequest, current_user=Depends(get_current_user)) -> dict[str, Any]:
     db = get_db()
     body = request
+    plan_snapshot = await get_active_plan_snapshot(db, str(current_user["_id"]))
+    if str(body.credit_source or "").lower() != "team":
+        require_tool_access(plan_snapshot.get("active_plan"), "helios")
     source_scan = None
     source_performance_run = None
     if body.source_run_id:
@@ -435,32 +470,7 @@ async def analyze(request: AnalyzeRequest, current_user=Depends(get_current_user
         project_name=body.project_name,
     )
     run_id = _new_helios_run_id()
-    report = await get_helios_service().analyze(helios_input)
-    if (
-        "could not complete" in str(report.summary or "").lower()
-        or "unparseable output" in str(report.summary or "").lower()
-    ):
-        report = _build_local_report(body, "LLM returned unparseable output")
-    report_payload = report.model_dump() if hasattr(report, "model_dump") else report.dict()
-    report_dir = HELIOS_REPORT_ROOT / str(current_user["_id"]) / run_id
-    html_report_path = generate_helios_report(
-        run_id=run_id,
-        report=report_payload,
-        config={
-            "project_name": body.project_name,
-            "audit_id": body.audit_id,
-            "triggered_by": str(current_user.get("email") or current_user.get("name") or current_user.get("username") or "BugAudit User"),
-            "scan_tools": _get_scan_tools_for_source(source_scan, source_performance_run),
-            "model": (await get_helios_service().health_check()).get("model", "Helios"),
-        },
-        raw_input={
-            "vulnerabilities": body.vulnerabilities or [],
-            "coverage": body.coverage or {},
-            "hotspots": body.hotspots or [],
-        },
-        workspace={"report_dir": str(report_dir)},
-    )
-    run_doc = {
+    pending_run_doc = {
         "run_id": run_id,
         "user_id": str(current_user["_id"]),
         "charged_user_id": str(charged_user["_id"]),
@@ -476,17 +486,82 @@ async def analyze(request: AnalyzeRequest, current_user=Depends(get_current_user
         ),
         "project_name": body.project_name,
         "audit_id": body.audit_id,
-        "status": "completed",
+        "status": "running",
         "credits_used": cost,
         "credit_bucket": "helios",
         "credit_source": credit_source,
+        "analysis_mode": "queued",
+        "degradation_reason": None,
+        "analysis_attempts_used": 0,
+        "activity": {
+            "current_step": "Preparing Helios context",
+            "steps": [
+                "Preparing Helios context",
+                "Loading source report signals",
+                "Running primary Ollama analysis",
+                "Falling back locally if needed",
+                "Rendering Helios report",
+            ],
+        },
+        "report": None,
+        "artifacts": {},
+        "created_at": datetime.utcnow().isoformat(),
+        "updated_at": datetime.utcnow().isoformat(),
+    }
+    await db.helios_runs.insert_one(pending_run_doc)
+    helios_result = await get_helios_service().analyze_with_metadata(helios_input)
+    run_status = helios_result.status
+    analysis_mode = helios_result.mode
+    degradation_reason = helios_result.cause
+    report = helios_result.report
+    if run_status == "failed":
+        report = _build_local_report(body, degradation_reason or "Helios could not complete the Ollama run")
+        run_status = "degraded"
+        analysis_mode = "local_fallback"
+    report_payload = report.model_dump() if hasattr(report, "model_dump") else report.dict()
+    report_dir = HELIOS_REPORT_ROOT / str(current_user["_id"]) / run_id
+    service_health = await get_helios_service().health_check()
+    html_report_path = generate_helios_report(
+        run_id=run_id,
+        report=report_payload,
+        config={
+            "project_name": body.project_name,
+            "audit_id": body.audit_id,
+            "triggered_by": str(current_user.get("email") or current_user.get("name") or current_user.get("username") or "BugAudit User"),
+            "scan_tools": _get_scan_tools_for_source(source_scan, source_performance_run),
+            "model": service_health.get("model", "Helios"),
+        },
+        raw_input={
+            "vulnerabilities": body.vulnerabilities or [],
+            "coverage": body.coverage or {},
+            "hotspots": body.hotspots or [],
+        },
+        workspace={"report_dir": str(report_dir)},
+    )
+    run_doc = {
+        "status": run_status,
+        "analysis_mode": analysis_mode,
+        "degradation_reason": degradation_reason,
+        "analysis_attempts_used": helios_result.attempts_used,
+        "ollama_timeout_seconds": service_health.get("request_timeout_seconds"),
         "report": report_payload,
         "artifacts": {
             "html_report": html_report_path,
         },
-        "created_at": datetime.utcnow().isoformat(),
+        "activity": {
+            "current_step": "Helios report ready",
+            "steps": [
+                "Preparing Helios context",
+                "Loading source report signals",
+                "Running primary Ollama analysis",
+                "Falling back locally if needed",
+                "Rendering Helios report",
+                "Helios report ready",
+            ],
+        },
+        "updated_at": datetime.utcnow().isoformat(),
     }
-    await db.helios_runs.insert_one(run_doc)
+    await db.helios_runs.update_one({"run_id": run_id}, {"$set": run_doc})
     recipients = [str(current_user["_id"])]
     if team and str(team.get("admin_user_id") or "") != str(current_user["_id"]):
         recipients.append(str(team.get("admin_user_id") or ""))
@@ -494,16 +569,30 @@ async def analyze(request: AnalyzeRequest, current_user=Depends(get_current_user
         db,
         recipients,
         "helios_completed",
-        "Helios analysis completed",
-        f"Helios finished {body.project_name or body.audit_id or 'an audit'} using {cost} Helios credits from the {credit_source} wallet.",
-        level="success",
+        "Helios analysis completed" if run_status == "completed" else "Helios fallback report ready",
+        (
+            f"Helios finished {body.project_name or body.audit_id or 'an audit'} using {cost} Helios credits from the {credit_source} wallet."
+            if run_status == "completed"
+            else f"Helios stored a degraded fallback report for {body.project_name or body.audit_id or 'an audit'}."
+        ),
+        level="success" if run_status == "completed" else "warning",
         action={"type": "open_helios", "team_id": str(team["_id"]) if team else None, "run_id": run_id},
-        meta={"team_id": str(team["_id"]) if team else None, "source_run_id": body.source_run_id, "run_id": run_id},
+        meta={
+            "team_id": str(team["_id"]) if team else None,
+            "source_run_id": body.source_run_id,
+            "run_id": run_id,
+            "analysis_mode": analysis_mode,
+            "degradation_reason": degradation_reason,
+        },
     )
     return {
         **report_payload,
         "run_id": run_id,
-        "status": "completed",
+        "status": run_status,
+        "analysis_mode": analysis_mode,
+        "degradation_reason": degradation_reason,
+        "analysis_attempts_used": helios_result.attempts_used,
+        "ollama_timeout_seconds": service_health.get("request_timeout_seconds"),
         "html_report_url": f"/helios/report/html/{run_id}",
         "credit_source": credit_source,
         "credits_used": cost,

@@ -1,6 +1,6 @@
 import { useNavigate } from "react-router-dom";
 import { motion } from "framer-motion";
-import { ArrowLeft, CheckCircle2, Github, Gitlab, LockKeyhole, ShieldCheck, Sparkles } from "lucide-react";
+import { ArrowLeft, CheckCircle2, Github, Gitlab, LockKeyhole, ShieldCheck, Sparkles, Zap, Radar, Package, ScanLine } from "lucide-react";
 
 const API_URL = import.meta.env.VITE_API_URL || import.meta.env.VITE_API_BASE_URL || "http://localhost:8000";
 
@@ -95,23 +95,45 @@ export default function LoginPage() {
             <div style={{ display: "inline-flex", alignItems: "center", gap: 8, border: "1px solid #bfdbfe", background: "#eff6ff", color: "#2563eb", borderRadius: 999, padding: "7px 12px", fontSize: 12, fontWeight: 800, marginBottom: 24 }}>
               <LockKeyhole size={14} /> OAuth-only access
             </div>
-            <h1 style={{ fontSize: "clamp(2.4rem, 5vw, 4.8rem)", lineHeight: 1.02, letterSpacing: 0, margin: "0 0 22px", fontFamily: "'Sora', sans-serif", fontWeight: 800 }}>
+            <h1 style={{ fontSize: "clamp(2.4rem, 5vw, 4.8rem)", lineHeight: 1.02, letterSpacing: 0, margin: "0 0 22px", fontFamily: "'Sora', sans-serif", fontWeight: 800, color: "#0f172a" }}>
               Secure sign-in for audit teams.
             </h1>
-            <p style={{ maxWidth: 610, fontSize: 18, lineHeight: 1.75, color: "#64748b", marginBottom: 30 }}>
+            <p style={{ maxWidth: 610, fontSize: 18, lineHeight: 1.75, color: "#334155", marginBottom: 30, fontWeight: 600 }}>
               For security purposes, BugAudit only supports login through OAuth. Password fields are disabled across the product to reduce credential risk and manual account handling.
             </p>
+            <div style={{ background: "linear-gradient(135deg, #111827, #1e293b)", borderRadius: 24, padding: "20px 22px", color: "white", boxShadow: "0 18px 40px rgba(15,23,42,0.12)", marginBottom: 22 }}>
+              <div style={{ fontSize: 11, fontWeight: 800, letterSpacing: "0.1em", textTransform: "uppercase", color: "#93c5fd", marginBottom: 10 }}>Plan Access Snapshot</div>
+              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(170px, 1fr))", gap: 12 }}>
+                {[
+                  { title: "Individual", detail: "Code Scans + Performance", Icon: Zap, tone: "#fde68a", text: "#fef3c7" },
+                  { title: "Pro", detail: "Adds Security + Helios AI", Icon: ScanLine, tone: "#93c5fd", text: "#dbeafe" },
+                  { title: "Team", detail: "Unlocks CodePulse + SupplyLens", Icon: Radar, tone: "#86efac", text: "#dcfce7" },
+                ].map(({ title, detail, Icon, tone, text }) => (
+                  <div key={title} style={{ borderRadius: 18, border: "1px solid rgba(255,255,255,0.08)", background: "rgba(255,255,255,0.04)", padding: 16 }}>
+                    <div style={{ width: 38, height: 38, borderRadius: 12, background: "rgba(255,255,255,0.08)", display: "flex", alignItems: "center", justifyContent: "center", marginBottom: 12 }}>
+                      <Icon size={17} color={tone} />
+                    </div>
+                    <div style={{ fontSize: 15, fontWeight: 800, fontFamily: "'Sora', sans-serif", marginBottom: 5, color: "#ffffff" }}>{title}</div>
+                    <div style={{ fontSize: 12, lineHeight: 1.65, color: "#e5e7eb", fontWeight: 700 }}>{detail}</div>
+                  </div>
+                ))}
+              </div>
+            </div>
             <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(190px, 1fr))", gap: 12 }}>
               {[
-                ["Verified identity", ShieldCheck],
-                ["No stored passwords", LockKeyhole],
-                ["Team-ready sessions", Sparkles],
-              ].map(([label, Icon]) => (
-                <div key={String(label)} style={{ background: "white", border: "1px solid #e5e7eb", borderRadius: 14, padding: 16, display: "flex", alignItems: "center", gap: 10 }}>
-                  <span style={{ width: 34, height: 34, borderRadius: 10, background: "#ecfeff", display: "flex", alignItems: "center", justifyContent: "center" }}>
-                    <Icon size={16} color="#0891b2" />
+                ["Verified identity", "OAuth provider checks the account before BugAudit creates the session.", ShieldCheck],
+                ["No stored passwords", "Password fields stay disabled, which reduces credential storage and reset overhead.", LockKeyhole],
+                ["Team-ready sessions", "The same login works across personal workspaces, Pro lanes, and shared team dashboards.", Sparkles],
+                ["Upgrade path is visible", "You can review Individual, Pro, Team, and Enterprise access before entering the dashboard.", Package],
+              ].map(([label, body, Icon]) => (
+                <div key={String(label)} style={{ background: "white", border: "1px solid #dbe4f0", borderRadius: 18, padding: 16, display: "flex", alignItems: "flex-start", gap: 12, boxShadow: "0 8px 20px rgba(15,23,42,0.04)" }}>
+                  <span style={{ width: 40, height: 40, borderRadius: 12, background: "#ecfeff", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
+                    <Icon size={17} color="#0891b2" />
                   </span>
-                  <span style={{ fontSize: 13, color: "#334155", fontWeight: 800 }}>{String(label)}</span>
+                  <span>
+                    <span style={{ display: "block", fontSize: 13, color: "#0f172a", fontWeight: 800, marginBottom: 4 }}>{String(label)}</span>
+                    <span style={{ display: "block", fontSize: 12.5, color: "#334155", lineHeight: 1.65, fontWeight: 600 }}>{String(body)}</span>
+                  </span>
                 </div>
               ))}
             </div>
@@ -124,8 +146,19 @@ export default function LoginPage() {
               <div style={{ width: 46, height: 46, borderRadius: 14, background: "#111827", display: "flex", alignItems: "center", justifyContent: "center", marginBottom: 18 }}>
                 <ShieldCheck size={21} color="#fff" />
               </div>
-              <h2 style={{ margin: "0 0 8px", fontSize: 26, fontWeight: 800, fontFamily: "'Sora', sans-serif", letterSpacing: 0 }}>Sign in</h2>
-              <p style={{ margin: "0 0 20px", color: "#64748b", fontSize: 14, lineHeight: 1.6 }}>Choose your identity provider to continue to the dashboard.</p>
+              <h2 style={{ margin: "0 0 8px", fontSize: 26, fontWeight: 800, fontFamily: "'Sora', sans-serif", letterSpacing: 0, color: "#111827" }}>Sign in</h2>
+              <p style={{ margin: "0 0 20px", color: "#334155", fontSize: 14, lineHeight: 1.6, fontWeight: 600 }}>Choose your identity provider to continue to the dashboard.</p>
+              <div style={{ display: "grid", gap: 8, marginBottom: 18 }}>
+                {[
+                  "Individual unlocks Code Scans and Performance.",
+                  "Pro adds Security and Helios AI.",
+                  "Team unlocks CodePulse, SupplyLens, and shared workspaces.",
+                ].map((item) => (
+                  <div key={item} style={{ borderRadius: 12, background: "#f8fafc", border: "1px solid #e2e8f0", padding: "10px 12px", fontSize: 12.5, color: "#334155", fontWeight: 700, lineHeight: 1.5 }}>
+                    {item}
+                  </div>
+                ))}
+              </div>
               <div style={{ display: "grid", gap: 10 }}>
                 <OAuthButton primary onClick={() => goOAuth("google")}><GoogleIcon /> Continue with Google</OAuthButton>
                 <OAuthButton onClick={() => goOAuth("github")}><Github size={18} /> Continue with GitHub</OAuthButton>

@@ -12,10 +12,12 @@ from app.team_utils import (
     build_issue_assignment_key,
     build_team_dashboard_payload,
     empty_bucket_map,
+    get_team_credit_pool,
     get_active_plan_snapshot,
     get_team_for_user,
     normalize_issue_assignments,
     normalize_member_allocation,
+    normalize_team_credit_allocation,
     utc_now_iso,
 )
 
@@ -32,9 +34,22 @@ class JoinTeamRequest(BaseModel):
 
 class AllocationRequest(BaseModel):
     codescan: int = 0
+    codepulse: int = 0
+    supplylens: int = 0
     performance: int = 0
     security: int = 0
     helios: int = 0
+
+
+class TeamCreditAllocationRequest(AllocationRequest):
+    pass
+
+
+class TeamCreditRequestCreate(BaseModel):
+    bucket: str = Field(min_length=2, max_length=32)
+    amount: int = Field(default=25, ge=1, le=5000)
+    reason: str = Field(default="", max_length=240)
+    team_id: str | None = None
 
 
 class ReportScopeRequest(BaseModel):
@@ -99,7 +114,9 @@ async def create_team(body: CreateTeamRequest, current_user=Depends(get_current_
         "member_ids": [user_id],
         "member_joined_at": {user_id: now},
         "member_allocations": {},
+        "team_credit_allocation": None,
         "pending_requests": [],
+        "credit_requests": [],
         "created_at": now,
         "updated_at": now,
     }
@@ -292,6 +309,8 @@ async def update_member_allocation(
     requested = normalize_member_allocation(payload)
     admin_user = await db.users.find_one({"_id": current_user["_id"]})
     current_limits = team.get("member_allocations", {}) or {}
+    admin_teams = await db.teams.find({"admin_user_id": str(current_user["_id"])}).to_list(length=200)
+    team_pool = get_team_credit_pool(team, admin_user, admin_teams)
 
     totals = empty_bucket_map()
     for existing_member_id, allocation in current_limits.items():
@@ -302,13 +321,40 @@ async def update_member_allocation(
             totals[bucket] += normalized[bucket]
 
     for bucket in ALLOCATION_BUCKETS:
-        available = get_bucket_balance(admin_user, bucket)
+        available = team_pool.get(bucket, 0)
         if totals[bucket] > available:
-            raise HTTPException(400, f"Allocated {bucket} credits exceed the admin pool")
+            raise HTTPException(400, f"Allocated {bucket} credits exceed this team's available budget")
+
+    credit_requests = list(team.get("credit_requests", []) or [])
+    auto_approved_requests = []
+    next_credit_requests = []
+    for request in credit_requests:
+        if (
+            request.get("status", "pending") == "pending"
+            and request.get("user_id") == member_id
+            and requested.get(str(request.get("bucket") or "").strip(), 0) >= int(request.get("requested_total") or 0)
+        ):
+            next_request = {
+                **request,
+                "status": "approved",
+                "resolved_at": utc_now_iso(),
+                "resolved_by": str(current_user["_id"]),
+                "resolution_note": "Allocation updated by the team admin",
+            }
+            auto_approved_requests.append(next_request)
+            next_credit_requests.append(next_request)
+            continue
+        next_credit_requests.append(request)
 
     await db.teams.update_one(
         {"_id": team["_id"]},
-        {"$set": {f"member_allocations.{member_id}": requested, "updated_at": utc_now_iso()}},
+        {
+            "$set": {
+                f"member_allocations.{member_id}": requested,
+                "credit_requests": next_credit_requests,
+                "updated_at": utc_now_iso(),
+            }
+        },
     )
 
     member_user = await db.users.find_one({"_id": ObjectId(member_id)})
@@ -332,6 +378,144 @@ async def update_member_allocation(
             action={"type": "open_team", "team_id": str(team["_id"])},
             meta={"team_id": str(team["_id"]), "member_id": member_id},
         )
+    if auto_approved_requests:
+        await create_notification(
+            db,
+            [member_id],
+            "team_credit_request_resolved",
+            "Credit request approved",
+            f"{team.get('name', 'Your team')} increased your team credit allocation.",
+            level="success",
+            action={"type": "open_team", "team_id": str(team["_id"])},
+            meta={"team_id": str(team["_id"]), "member_id": member_id},
+        )
+
+    return {"ok": True, "allocation": requested}
+
+
+@router.post("/credits/request")
+async def request_team_credits(body: TeamCreditRequestCreate, current_user=Depends(get_current_user)):
+    db = get_db()
+    team = await get_team_for_user(db, current_user, body.team_id)
+    if not team:
+        raise HTTPException(404, "Team not found")
+
+    user_id = str(current_user["_id"])
+    admin_user_id = str(team.get("admin_user_id") or "")
+    if admin_user_id == user_id:
+        raise HTTPException(400, "Team admins can manage allocations directly from the team dashboard")
+
+    bucket = str(body.bucket or "").strip().lower()
+    if bucket not in ALLOCATION_BUCKETS:
+        raise HTTPException(400, "Invalid team credit bucket")
+
+    credit_requests = list(team.get("credit_requests", []) or [])
+    existing_pending = next(
+        (
+            request
+            for request in credit_requests
+            if request.get("status", "pending") == "pending"
+            and request.get("user_id") == user_id
+            and request.get("bucket") == bucket
+        ),
+        None,
+    )
+    if existing_pending:
+        raise HTTPException(400, "A request for this team credit bucket is already pending")
+
+    allocation = normalize_member_allocation((team.get("member_allocations") or {}).get(user_id))
+    request_id = secrets.token_hex(6)
+    amount = max(int(body.amount or 0), 1)
+    request_doc = {
+        "id": request_id,
+        "user_id": user_id,
+        "name": current_user.get("name", ""),
+        "email": current_user.get("email", ""),
+        "bucket": bucket,
+        "amount": amount,
+        "allocation_snapshot": allocation.get(bucket, 0),
+        "requested_total": allocation.get(bucket, 0) + amount,
+        "reason": (body.reason or "").strip(),
+        "status": "pending",
+        "requested_at": utc_now_iso(),
+    }
+
+    await db.teams.update_one(
+        {"_id": team["_id"]},
+        {"$push": {"credit_requests": request_doc}, "$set": {"updated_at": utc_now_iso()}},
+    )
+
+    await create_notification(
+        db,
+        [admin_user_id],
+        "team_credit_request",
+        "New credit request",
+        f"{current_user.get('name') or current_user.get('email') or 'A teammate'} requested more {bucket} team credits in {team.get('name', 'your team')}.",
+        action={"type": "open_team", "team_id": str(team["_id"])},
+        meta={"team_id": str(team["_id"]), "request_id": request_id, "bucket": bucket},
+    )
+    await create_notification(
+        db,
+        [user_id],
+        "team_credit_request_sent",
+        "Credit request sent",
+        f"Your request for more {bucket} team credits was sent to the team admin.",
+        level="success",
+        action={"type": "open_team", "team_id": str(team["_id"])},
+        meta={"team_id": str(team["_id"]), "request_id": request_id, "bucket": bucket},
+    )
+
+    return {"ok": True, "request": request_doc, "message": "Team credit request sent"}
+
+
+@router.put("/allocation")
+async def update_team_credit_allocation(
+    body: TeamCreditAllocationRequest,
+    team_id: str | None = Query(default=None),
+    current_user=Depends(get_current_user),
+):
+    db = get_db()
+    team = await _require_team_admin(db, current_user, team_id)
+    payload = body.model_dump() if hasattr(body, "model_dump") else body.dict()
+    requested = normalize_team_credit_allocation(payload)
+    admin_user = await db.users.find_one({"_id": current_user["_id"]})
+    admin_teams = await db.teams.find({"admin_user_id": str(current_user["_id"])}).to_list(length=200)
+
+    totals = empty_bucket_map()
+    for admin_team in admin_teams:
+        team_allocation = requested if str(admin_team["_id"]) == str(team["_id"]) else normalize_team_credit_allocation(admin_team.get("team_credit_allocation"))
+        for bucket in ALLOCATION_BUCKETS:
+            totals[bucket] += team_allocation.get(bucket, 0)
+
+    for bucket in ALLOCATION_BUCKETS:
+        if totals[bucket] > get_bucket_balance(admin_user, bucket):
+            raise HTTPException(400, f"Allocated {bucket} credits exceed the credits currently available in your wallet")
+
+    current_member_totals = empty_bucket_map()
+    for allocation in (team.get("member_allocations") or {}).values():
+        normalized = normalize_member_allocation(allocation)
+        for bucket in ALLOCATION_BUCKETS:
+            current_member_totals[bucket] += normalized[bucket]
+
+    for bucket in ALLOCATION_BUCKETS:
+        if current_member_totals[bucket] > requested[bucket]:
+            raise HTTPException(400, f"Reduce member allocations before lowering the team {bucket} budget")
+
+    await db.teams.update_one(
+        {"_id": team["_id"]},
+        {"$set": {"team_credit_allocation": requested, "updated_at": utc_now_iso()}},
+    )
+
+    await create_notification(
+        db,
+        [str(current_user["_id"])],
+        "team_budget_updated",
+        "Team credit split saved",
+        f"{team.get('name', 'This team')} now has a refreshed team credit budget.",
+        level="success",
+        action={"type": "open_team", "team_id": str(team["_id"])},
+        meta={"team_id": str(team["_id"]), "allocation": requested},
+    )
 
     return {"ok": True, "allocation": requested}
 

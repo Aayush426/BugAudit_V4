@@ -12,6 +12,7 @@ from app.credit_utils import (
     normalize_credit_allocations,
 )
 from app.database import get_db
+from app.plan_access import PLAN_NAMES, build_tool_access_payload
 from app.security import get_current_user
 from app.team_utils import build_team_wallets
 
@@ -22,8 +23,8 @@ stripe.api_key = settings.STRIPE_SECRET_KEY
 
 # ── Plans ─────────────────────────────────────────────────────────────
 PLANS = {
-    "starter":    {"name": "Starter",    "monthly_inr": 1599,  "annual_inr": 15000,  "credits": 500},
-    "pro":        {"name": "Pro",        "monthly_inr": 4099,  "annual_inr": 39000,  "credits": 2000},
+    "starter":    {"name": PLAN_NAMES["starter"],    "monthly_inr": 1599,  "annual_inr": 15000,  "credits": 500},
+    "pro":        {"name": PLAN_NAMES["pro"],        "monthly_inr": 4099,  "annual_inr": 39000,  "credits": 2000},
     "team":       {"name": "Team",       "monthly_inr": 10799, "annual_inr": 99000,  "credits": 10000},
     "enterprise": {"name": "Enterprise", "monthly_inr": 33399, "annual_inr": 319000, "credits": 999999},
 }
@@ -51,6 +52,8 @@ class CreateOrderRequest(BaseModel):
 
 class CreditAllocationRequest(BaseModel):
     codescan: int
+    codepulse: int = 0
+    supplylens: int = 0
     performance: int
     security: int
     helios: int = 0
@@ -187,25 +190,54 @@ async def get_credits(current_user=Depends(get_current_user)):
             if pack:
                 earned_scan_credits += pack["credits"]
 
-    spent_scan_credits = 0
+    spent_by_bucket = {bucket: 0 for bucket in ALLOCATION_BUCKETS}
+
     scan_cursor = db.scans.find({
         "user_id": str(current_user["_id"]),
         "status": {"$in": ["running", "completed"]},
     })
 
     async for scan in scan_cursor:
-        spent_scan_credits += scan.get("credits_used", 0) or 0
+        bucket = scan.get("credit_bucket") or "codescan"
+        spent_by_bucket[bucket if bucket in spent_by_bucket else "codescan"] += scan.get("credits_used", 0) or 0
 
-    spent_performance_credits = 0
     perf_cursor = db.performance_runs.find({
         "user_id": str(current_user["_id"]),
         "status": {"$in": ["running", "completed", "failed", "error"]},
     })
 
     async for run in perf_cursor:
-        spent_performance_credits += run.get("credits_used", 0) or 0
+        spent_by_bucket["performance"] += run.get("credits_used", 0) or 0
 
-    computed_scan_credits = max(0, earned_scan_credits - spent_scan_credits - spent_performance_credits)
+    helios_cursor = db.helios_runs.find({
+        "user_id": str(current_user["_id"]),
+        "status": {"$in": ["completed", "degraded"]},
+    })
+
+    async for run in helios_cursor:
+        spent_by_bucket["helios"] += run.get("credits_used", 0) or 0
+
+    codepulse_cursor = db.codepulse_runs.find({
+        "user_id": str(current_user["_id"]),
+        "status": {"$in": ["completed", "partial"]},
+    })
+
+    async for run in codepulse_cursor:
+        spent_by_bucket["codepulse"] += run.get("credits_used", 0) or 0
+
+    supplylens_cursor = db.supplylens_runs.find({
+        "user_id": str(current_user["_id"]),
+        "status": {"$in": ["completed", "partial"]},
+    })
+
+    async for run in supplylens_cursor:
+        spent_by_bucket["supplylens"] += run.get("credits_used", 0) or 0
+
+    spent_scan_credits = spent_by_bucket["codescan"] + spent_by_bucket["security"]
+    spent_performance_credits = spent_by_bucket["performance"]
+    spent_total = sum(spent_by_bucket.values())
+
+    computed_scan_credits = max(0, earned_scan_credits - spent_total)
     current_scan_credits = max(get_total_scan_credits(user), computed_scan_credits)
     credit_allocations = normalize_credit_allocations(user.get("credit_allocations"), current_scan_credits)
 
@@ -220,6 +252,21 @@ async def get_credits(current_user=Depends(get_current_user)):
         )
 
     team_wallets = await build_team_wallets(db, user)
+    team_allocation_summary = [
+        {
+            "team_id": wallet.get("team_id"),
+            "team_name": wallet.get("team_name"),
+            "role": wallet.get("role"),
+            "pool": wallet.get("pool"),
+            "allocated_totals": wallet.get("allocated_totals"),
+            "unallocated_pool": wallet.get("unallocated_pool"),
+            "remaining": wallet.get("remaining"),
+            "allocation": wallet.get("allocation"),
+            "usage": wallet.get("usage"),
+            "member_count": wallet.get("member_count"),
+        }
+        for wallet in team_wallets
+    ]
 
     return {
         "credits": current_scan_credits,
@@ -227,9 +274,11 @@ async def get_credits(current_user=Depends(get_current_user)):
         "earned_scan_credits": earned_scan_credits,
         "spent_scan_credits": spent_scan_credits,
         "spent_performance_credits": spent_performance_credits,
+        "spent_by_bucket": spent_by_bucket,
         "active_plan": active_plan,
         "active_plan_billing": active_plan_billing,
         "active_plan_name": PLANS[active_plan]["name"] if active_plan else None,
+        "tool_access": build_tool_access_payload(active_plan),
         "credit_allocations": credit_allocations,
         "credit_buckets": [
             {
@@ -246,6 +295,7 @@ async def get_credits(current_user=Depends(get_current_user)):
             "allocations": credit_allocations,
         },
         "team_wallets": team_wallets,
+        "team_allocation_summary": team_allocation_summary,
     }
 
 
@@ -263,6 +313,8 @@ async def update_credit_allocation(
     current_total = get_total_scan_credits(user)
     requested = {
         "codescan": body.codescan,
+        "codepulse": body.codepulse,
+        "supplylens": body.supplylens,
         "performance": body.performance,
         "security": body.security,
         "helios": body.helios,

@@ -1,26 +1,88 @@
-import { useRef, useEffect, useState } from 'react';
+﻿import { useRef, useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { motion, useScroll, useTransform, useMotionValue, AnimatePresence } from 'framer-motion';
 import {
-  Terminal, Shield, Activity, Code2, Cpu, Box, Play, Lock,
+  Terminal, Shield, Activity, Code2, Cpu, Box, Radar, Sparkles, Play, Lock,
   Zap, Link as LinkIcon, ArrowRight, GitBranch, Database, Globe,
   Bell, Settings, BarChart2, Key, X, ChevronRight,
   FileText, Users, CreditCard, Scale, Mail, AlertTriangle, Command, LayoutDashboard
 } from 'lucide-react';
 
-// ─── SonarQube Logo (Official SonarQube brand logo with text and waves) ─────────
-const SONARQUBE_LOGO = 'https://kimi-web-img.moonshot.cn/img/upload.wikimedia.org/9eefde1020b849bc34bc819b84073504110a30b8.png';
+// ─── Engine SVG Logos (inline, correct per engine) ───────────────────────────
+
+// 1. Code Scan → SonarQube
+const LOGO_CODE_SCAN = `data:image/svg+xml;base64,${btoa(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
+  <rect width="100" height="100" rx="14" fill="#111827"/>
+  <path d="M20 75 Q35 55 50 65 Q65 75 80 45" stroke="#60b5fa" stroke-width="4" fill="none" stroke-linecap="round"/>
+  <path d="M20 60 Q35 40 50 50 Q65 60 80 30" stroke="#3b82f6" stroke-width="4" fill="none" stroke-linecap="round"/>
+  <path d="M20 45 Q35 25 50 35 Q65 45 80 15" stroke="#1d4ed8" stroke-width="4" fill="none" stroke-linecap="round"/>
+  <circle cx="50" cy="85" r="4" fill="#60b5fa"/>
+  <text x="50" y="92" font-family="Arial" font-size="7" fill="#60b5fa" text-anchor="middle" font-weight="bold">SonarQube</text>
+</svg>`)}`;
+
+// 2. Security → OWASP ZAP
+const LOGO_SECURITY = `data:image/svg+xml;base64,${btoa(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
+  <rect width="100" height="100" rx="14" fill="#00897b"/>
+  <text x="50" y="32" font-family="Arial Black,sans-serif" font-size="13" font-weight="900" fill="white" text-anchor="middle">OWASP</text>
+  <text x="50" y="54" font-family="Arial Black,sans-serif" font-size="22" font-weight="900" fill="#80cbc4" text-anchor="middle">ZAP</text>
+  <path d="M30,68 L50,60 L70,68 L50,76 Z" fill="none" stroke="#80cbc4" stroke-width="2"/>
+  <circle cx="50" cy="68" r="3" fill="#80cbc4"/>
+</svg>`)}`;
+
+// 3. JMeter Performance → Apache JMeter
+const LOGO_JMETER = `data:image/svg+xml;base64,${btoa(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
+  <rect width="100" height="100" fill="#c0392b" rx="12"/>
+  <text x="50" y="36" font-family="Arial Black,sans-serif" font-size="11" font-weight="900" fill="white" text-anchor="middle">APACHE</text>
+  <text x="50" y="54" font-family="Arial Black,sans-serif" font-size="14" font-weight="900" fill="white" text-anchor="middle">JMeter</text>
+  <line x1="20" y1="66" x2="80" y2="66" stroke="#ff6b6b" stroke-width="2"/>
+  <polyline points="20,80 35,65 50,72 65,58 80,70" fill="none" stroke="#ff9999" stroke-width="2.5" stroke-linecap="round"/>
+</svg>`)}`;
+
+// 4. Helios AI → Custom AI star/sun logo
+const LOGO_HELIOS = `data:image/svg+xml;base64,${btoa(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
+  <rect width="100" height="100" rx="14" fill="#4c1d95"/>
+  <circle cx="50" cy="46" r="16" fill="none" stroke="#c4b5fd" stroke-width="2.5"/>
+  <circle cx="50" cy="46" r="7" fill="#7c3aed"/>
+  <line x1="50" y1="22" x2="50" y2="30" stroke="#c4b5fd" stroke-width="2" stroke-linecap="round"/>
+  <line x1="50" y1="62" x2="50" y2="70" stroke="#c4b5fd" stroke-width="2" stroke-linecap="round"/>
+  <line x1="26" y1="46" x2="34" y2="46" stroke="#c4b5fd" stroke-width="2" stroke-linecap="round"/>
+  <line x1="66" y1="46" x2="74" y2="46" stroke="#c4b5fd" stroke-width="2" stroke-linecap="round"/>
+  <line x1="33" y1="29" x2="39" y2="35" stroke="#c4b5fd" stroke-width="2" stroke-linecap="round"/>
+  <line x1="61" y1="57" x2="67" y2="63" stroke="#c4b5fd" stroke-width="2" stroke-linecap="round"/>
+  <line x1="67" y1="29" x2="61" y2="35" stroke="#c4b5fd" stroke-width="2" stroke-linecap="round"/>
+  <line x1="39" y1="57" x2="33" y2="63" stroke="#c4b5fd" stroke-width="2" stroke-linecap="round"/>
+  <text x="50" y="84" font-family="Arial Black,sans-serif" font-size="11" font-weight="900" fill="#c4b5fd" text-anchor="middle">HELIOS</text>
+</svg>`)}`;
+
+// 5. CodePulse → EKG/pulse waveform
+const LOGO_CODEPULSE = `data:image/svg+xml;base64,${btoa(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
+  <rect width="100" height="100" rx="14" fill="#0d4f4a"/>
+  <polyline points="10,55 25,55 32,30 40,75 48,40 56,60 64,45 72,55 90,55" fill="none" stroke="#2dd4bf" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="48" cy="40" r="4" fill="#2dd4bf"/>
+  <text x="50" y="84" font-family="Arial Black,sans-serif" font-size="10" font-weight="900" fill="#2dd4bf" text-anchor="middle">CODEPULSE</text>
+</svg>`)}`;
+
+// 6. SupplyLens SBOM → Package/box with magnifier
+const LOGO_SUPPLYLENS = `data:image/svg+xml;base64,${btoa(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
+  <rect width="100" height="100" rx="14" fill="#92400e"/>
+  <rect x="22" y="35" width="36" height="36" rx="4" fill="none" stroke="#fcd34d" stroke-width="2.5"/>
+  <line x1="22" y1="47" x2="58" y2="47" stroke="#fcd34d" stroke-width="1.5"/>
+  <line x1="40" y1="35" x2="40" y2="71" stroke="#fcd34d" stroke-width="1.5"/>
+  <circle cx="67" cy="38" r="12" fill="none" stroke="#fcd34d" stroke-width="2.5"/>
+  <line x1="75" y1="46" x2="84" y2="55" stroke="#fcd34d" stroke-width="3" stroke-linecap="round"/>
+  <text x="50" y="90" font-family="Arial" font-size="8" font-weight="700" fill="#fcd34d" text-anchor="middle">SupplyLens</text>
+</svg>`)}`;
 
 const ENGINE_LOGOS: Record<number, string> = {
-  1: SONARQUBE_LOGO,
-  2: 'data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMDAgMTAwIj4KICA8cmVjdCB3aWR0aD0iMTAwIiBoZWlnaHQ9IjEwMCIgZmlsbD0iI2MwMzkyYiIgcng9IjEyIi8+CiAgPHRleHQgeD0iNTAiIHk9IjM4IiBmb250LWZhbWlseT0iQXJpYWwgQmxhY2ssc2Fucy1zZXJpZiIgZm9udC1zaXplPSIxMSIgZm9udC13ZWlnaHQ9IjkwMCIgZmlsbD0id2hpdGUiIHRleHQtYW5jaG9yPSJtaWRkbGUiPkFQQUNIRTwvdGV4dD4KICA8dGV4dCB4PSI1MCIgeT0iNTgiIGZvbnQtZmFtaWx5PSJBcmlhbCBCbGFjayxzYW5zLXNlcmlmIiBmb250LXNpemU9IjE0IiBmb250LXdlaWdodD0iOTAwIiBmaWxsPSJ3aGl0ZSIgdGV4dC1hbmNob3I9Im1pZGRsZSI+Sk1ldGVyPC90ZXh0PgogIDxsaW5lIHgxPSIyMCIgeTE9IjY4IiB4Mj0iODAiIHkyPSI2OCIgc3Ryb2tlPSIjZmY2YjZiIiBzdHJva2Utd2lkdGg9IjIiLz4KICA8cG9seWxpbmUgcG9pbnRzPSIyMCw4MCAzNSw2NSA1MCw3MiA2NSw1OCA4MCw3MCIgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjZmY5OTk5IiBzdHJva2Utd2lkdGg9IjIuNSIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIi8+Cjwvc3ZnPg==',
-  3: 'data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMDAgMTAwIj4KICA8cmVjdCB3aWR0aD0iMTAwIiBoZWlnaHQ9IjEwMCIgZmlsbD0iIzAwODk3YiIgcng9IjEyIi8+CiAgPHRleHQgeD0iNTAiIHk9IjM1IiBmb250LWZhbWlseT0iQXJpYWwgQmxhY2ssc2Fucy1zZXJpZiIgZm9udC1zaXplPSIxMyIgZm9udC13ZWlnaHQ9IjkwMCIgZmlsbD0id2hpdGUiIHRleHQtYW5jaG9yPSJtaWRkbGUiPk9XQVNQPC90ZXh0PgogIDx0ZXh0IHg9IjUwIiB5PSI1NSIgZm9udC1mYW1pbHk9IkFyaWFsIEJsYWNrLHNhbnMtc2VyaWYiIGZvbnQtc2l6ZT0iMjIiIGZvbnQtd2VpZ2h0PSI5MDAiIGZpbGw9IiM4MGNiYzQiIHRleHQtYW5jaG9yPSJtaWRkbGUiPlpBUDwvdGV4dD4KICA8cGF0aCBkPSJNMzAsNzAgTDUwLDYyIEw3MCw3MCBMNTAsNzggWiIgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjODBjYmM0IiBzdHJva2Utd2lkdGg9IjIiLz4KICA8Y2lyY2xlIGN4PSI1MCIgY3k9IjcwIiByPSIzIiBmaWxsPSIjODBjYmM0Ii8+Cjwvc3ZnPg==',
-  4: 'data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMDAgMTAwIj4KICA8cmVjdCB3aWR0aD0iMTAwIiBoZWlnaHQ9IjEwMCIgZmlsbD0iIzAyNzdiZCIgcng9IjEyIi8+CiAgPHRleHQgeD0iNTAiIHk9IjQyIiBmb250LWZhbWlseT0iQXJpYWwgQmxhY2ssc2Fucy1zZXJpZiIgZm9udC1zaXplPSIyMCIgZm9udC13ZWlnaHQ9IjkwMCIgZmlsbD0id2hpdGUiIHRleHQtYW5jaG9yPSJtaWRkbGUiPnRyaXZ5PC90ZXh0PgogIDxyZWN0IHg9IjI1IiB5PSI1MiIgd2lkdGg9IjUwIiBoZWlnaHQ9IjMwIiByeD0iNCIgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjODFkNGZhIiBzdHJva2Utd2lkdGg9IjIuNSIvPgogIDxsaW5lIHgxPSIyNSIgeTE9IjYyIiB4Mj0iNzUiIHkyPSI2MiIgc3Ryb2tlPSIjODFkNGZhIiBzdHJva2Utd2lkdGg9IjEuNSIvPgogIDxwYXRoIGQ9Ik0zNyw2MiBMMzcsODIiIHN0cm9rZT0iIzgxZDRmYSIgc3Ryb2tlLXdpZHRoPSIxLjUiLz4KICA8cGF0aCBkPSJNNTAsNjIgTDUwLDgyIiBzdHJva2U9IiM4MWQ0ZmEiIHN0cm9rZS13aWR0aD0iMS41Ii8+CiAgPHBhdGggZD0iTTYzLDYyIEw2Myw4MiIgc3Ryb2tlPSIjODFkNGZhIiBzdHJva2Utd2lkdGg9IjEuNSIvPgo8L3N2Zz4=',
-  5: 'data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMDAgMTAwIj4KICA8cmVjdCB3aWR0aD0iMTAwIiBoZWlnaHQ9IjEwMCIgZmlsbD0iIzRhMTQ4YyIgcng9IjEyIi8+CiAgPHRleHQgeD0iNTAiIHk9IjcwIiBmb250LWZhbWlseT0iQXJpYWwgQmxhY2ssc2Fucy1zZXJpZiIgZm9udC1zaXplPSIyMiIgZm9udC13ZWlnaHQ9IjkwMCIgZmlsbD0id2hpdGUiIHRleHQtYW5jaG9yPSJtaWRkbGUiPnNueWs8L3RleHQ+CiAgPHBhdGggZD0iTTUwLDE1IEM1MCwxNSAzMCwyNSAzMCw0MiBDMzAsNTUgMzksNjMgNTAsNjUgQzYxLDYzIDcwLDU1IDcwLDQyIEM3MCwyNSA1MCwxNSA1MCwxNSBaIiBmaWxsPSIjY2U5M2Q4IiBvcGFjaXR5PSIwLjgiLz4KICA8cGF0aCBkPSJNNTAsMjIgQzUwLDIyIDM2LDMwIDM2LDQzIEMzNiw1MyA0Miw1OSA1MCw2MSBDNTgsNTkgNjQsNTMgNjQsNDMgQzY0LDMwIDUwLDIyIDUwLDIyIFoiIGZpbGw9IiM5YzI3YjAiLz4KPC9zdmc+',
-  6: 'data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMDAgMTAwIj4KICA8cmVjdCB3aWR0aD0iMTAwIiBoZWlnaHQ9IjEwMCIgZmlsbD0iI2U2NTEwMCIgcng9IjEyIi8+CiAgPHBhdGggZD0iTTUwLDE1IEw4NSwzNSBMODUsNjUgTDUwLDg1IEwxNSw2NSBMMTUsMzUgWiIgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjZmZjYzgwIiBzdHJva2Utd2lkdGg9IjMiLz4KICA8cGF0aCBkPSJNNTAsMjggTDczLDQxIEw3Myw1OSBMNTAsNzIgTDI3LDU5IEwyNyw0MSBaIiBmaWxsPSJub25lIiBzdHJva2U9IiNmZmNjODAiIHN0cm9rZS13aWR0aD0iMiIvPgogIDx0ZXh0IHg9IjUwIiB5PSI1NiIgZm9udC1mYW1pbHk9IkFyaWFsIEJsYWNrLHNhbnMtc2VyaWYiIGZvbnQtc2l6ZT0iMTEiIGZvbnQtd2VpZ2h0PSI5MDAiIGZpbGw9IndoaXRlIiB0ZXh0LWFuY2hvcj0ibWlkZGxlIj5DWDwvdGV4dD4KPC9zdmc+',
+  1: LOGO_CODE_SCAN,
+  2: LOGO_SECURITY,
+  3: LOGO_JMETER,
+  4: LOGO_HELIOS,
+  5: LOGO_CODEPULSE,
+  6: LOGO_SUPPLYLENS,
 };
 
-// ─── BugAudit Logo SVG ────────────────────────────────────────────────────────
+// ─── BugAudit Logo SVG ────────────────────────────────────────────────────────────────
 function BugAuditLogo({ size = 36 }: { size?: number }) {
   return (
     <svg width={size} height={size} viewBox="0 0 200 200" xmlns="http://www.w3.org/2000/svg" fill="none">
@@ -217,26 +279,26 @@ function TCModal({ onClose }: { onClose: () => void }) {
           </div>
           <div ref={scrollRef} className="tc-scroll" style={{ flex: 1, overflowY: 'auto', padding: '24px 32px' }}>
             <div style={{ marginBottom: '2rem', padding: '12px 16px', background: '#eff6ff', border: '1px solid #bfdbfe', borderRadius: 10 }}>
-              <p style={{ margin: 0, fontSize: '0.85rem', color: T.muted, lineHeight: 1.7, fontFamily: "'Manrope', sans-serif" }}>By accessing or using the BugAudit Engine web platform, you agree to be bound by these Terms. Please read them carefully before using our Service.</p>
+              <p style={{ margin: 0, fontSize: '0.85rem', color: T.muted, lineHeight: 1.7, fontFamily: "'Manrope', sans-serif" }}>By accessing or using the BugAudit platform, you agree to be bound by these Terms. Please read them carefully before using our Service.</p>
             </div>
             <Sec id="acceptance" title="1. Acceptance of Terms" icon={FileText}>
-              <P>By accessing, browsing, or using the BugAudit Engine web platform ("Service") operated by Kinetic Archive, you acknowledge that you have read, understood, and agree to be bound by these Terms and Conditions and our Privacy Policy.</P>
+              <P>By accessing, browsing, or using the BugAudit platform ("Service") operated by Kinetic Archive, you acknowledge that you have read, understood, and agree to be bound by these Terms and Conditions and our Privacy Policy.</P>
               <P>These Terms constitute a legally binding agreement between you ("User") and Kinetic Archive. If you are using the Service on behalf of an organization, you represent that you have the authority to bind that organization to these Terms.</P>
               <Highlight>You must be at least 18 years of age to use this Service. Continued use of the platform after changes are posted constitutes your acceptance of those changes.</Highlight>
             </Sec>
             <Sec id="definitions" title="2. Definitions" icon={Globe}>
-              <P>"BugAudit Engine" or "Platform" refers to the web-based security auditing tool and all associated APIs and services. "Scan" means automated analysis of source code or repositories. "Engine" refers to any scanning tool integrated into the Platform (SonarQube, JMeter, OWASP ZAP, Trivy, Snyk, Checkmarx). "Target" means any codebase or system submitted for scanning. "Authorized Target" means a Target for which the User has explicit permission to conduct security testing.</P>
-              <Ul items={['"Service" — all features provided through the BugAudit Engine web platform.','"Report" — output generated following a Scan containing vulnerability findings.','"Workspace" — a collaborative environment for teams to share Scans and Reports.','"Personal Data" — information relating to an identified or identifiable natural person.','"API" — the Application Programming Interface provided for programmatic access.']} />
+              <P>"BugAudit" or "Platform" refers to the web-based security auditing workspace and all associated APIs and services. "Scan" means automated analysis of source code, repositories, or performance targets. "Engine" refers to any analysis lane integrated into the Platform, including Code Scan, Security, JMeter Performance, Helios AI, CodePulse, and SupplyLens SBOM. "Target" means any codebase or system submitted for scanning. "Authorized Target" means a Target for which the User has explicit permission to conduct security testing.</P>
+              <Ul items={['"Service" — all features provided through the BugAudit platform.','"Report" — output generated following a Scan containing vulnerability findings.','"Workspace" — a collaborative environment for teams to share Scans and Reports.','"Personal Data" — information relating to an identified or identifiable natural person.','"API" — the Application Programming Interface provided for programmatic access.']} />
             </Sec>
             <Sec id="permitted" title="3. Permitted Use" icon={Shield}>
-              <P>BugAudit Engine is provided exclusively as a web-based security auditing tool to help developers and organizations identify and remediate vulnerabilities in software they own or are authorized to test.</P>
-              <Sub>You may use BugAudit Engine to:</Sub>
+              <P>BugAudit is provided exclusively as a web-based security auditing tool to help developers and organizations identify and remediate vulnerabilities in software they own or are authorized to test.</P>
+              <Sub>You may use BugAudit to:</Sub>
               <Ul items={['Scan source code repositories you own personally or that belong to your organization.','Audit web applications and APIs hosted by you or your organization.','Analyze open-source projects for which you are an authorized contributor.','Test staging, development, and production environments under your control.','Integrate the Platform into your CI/CD pipelines for automated security testing.','Generate and share vulnerability reports with your team.','Conduct security research on systems for which you have written permission.']} />
               <Highlight>Before scanning any Target, you must have legal ownership, explicit written authorization, or a valid bug bounty scope that includes the Target.</Highlight>
             </Sec>
             <Sec id="prohibited" title="4. Prohibited Use" icon={AlertTriangle}>
               <Warn>Violations may result in immediate account termination and reporting to law enforcement under applicable laws including the IT Act 2000 (India) and CFAA (USA).</Warn>
-              <Sub>You must NOT use BugAudit Engine to:</Sub>
+              <Sub>You must NOT use BugAudit to:</Sub>
               <Ul items={['Scan or test any system you do not own or lack explicit written permission to test.','Conduct penetration testing on third-party systems without authorization.','Exploit vulnerabilities identified through scans in any unauthorized manner.','Develop, test, or deploy malware, ransomware, or any malicious software.','Conduct denial-of-service attacks using the Platform.','Attempt to access other users\' accounts or workspace data.','Reverse engineer, decompile, or disassemble any part of the Platform.','Resell or redistribute access to the Platform without written authorization.','Create multiple accounts to circumvent usage limits or after being banned.','Use the Platform in any way that violates applicable laws or regulations.']} />
             </Sec>
             <Sec id="data-privacy" title="5. Data & Privacy" icon={Lock}>
@@ -249,16 +311,16 @@ function TCModal({ onClose }: { onClose: () => void }) {
               <Warn>We do not sell, rent, or share your source code or scan results with any third parties for commercial purposes. Your code is your code.</Warn>
             </Sec>
             <Sec id="vulnerability" title="6. Vulnerability Disclosure" icon={AlertTriangle}>
-              <P>You are solely responsible for acting on vulnerability findings identified through BugAudit Engine scans. For Critical and High severity vulnerabilities, we recommend remediation within 24–72 hours.</P>
+              <P>You are solely responsible for acting on vulnerability findings identified through BugAudit scans. For Critical and High severity vulnerabilities, we recommend remediation within 24-72 hours.</P>
               <Sub>Your Responsibilities</Sub>
               <Ul items={['Prioritize and remediate vulnerabilities in systems under your control.','Follow responsible disclosure if you find issues in third-party systems.','Never exploit any vulnerability found through our scans for unauthorized purposes.']} />
               <Sub>Our Responsibilities</Sub>
               <Ul items={['We strive for accurate detection but do not guarantee 100% vulnerability coverage.','We do not retain your source code beyond the agreed retention period.','We will notify affected users within 72 hours of any critical platform vulnerability.']} />
               <Highlight><strong>Disclaimer:</strong> A clean scan report does not certify your system is vulnerability-free. Always combine automated scanning with manual security reviews.</Highlight>
-              <P>Report vulnerabilities in BugAudit Engine itself to <strong>security@bugaudit.io</strong>. We acknowledge within 24 hours and provide fix timelines within 7 days.</P>
+              <P>Report vulnerabilities in BugAudit itself to <strong>security@bugaudit.io</strong>. We acknowledge within 24 hours and provide fix timelines within 7 days.</P>
             </Sec>
             <Sec id="ip" title="7. Intellectual Property" icon={FileText}>
-              <P>The BugAudit Engine platform, including its web interface, algorithms, databases, trademarks, and all associated content is owned by Kinetic Archive and protected by intellectual property laws. You receive a limited, non-exclusive, non-transferable license to use the Service for its intended purpose.</P>
+              <P>The BugAudit platform, including its web interface, algorithms, databases, trademarks, and all associated content is owned by Kinetic Archive and protected by intellectual property laws. You receive a limited, non-exclusive, non-transferable license to use the Service for its intended purpose.</P>
               <Sub>Your IP</Sub>
               <P>You retain full ownership of all source code and content submitted for scanning. We claim no intellectual property rights over your code. We do not use your source code to train machine learning models without explicit consent.</P>
             </Sec>
@@ -275,7 +337,7 @@ function TCModal({ onClose }: { onClose: () => void }) {
               <Ul items={['Monthly: No refunds for current period. Cancel anytime, access until period ends.','Annual: Pro-rated refunds within 30 days of purchase. No refunds after 30 days.','Enterprise: Governed by individual contract terms.']} />
             </Sec>
             <Sec id="liability" title="10. Liability & Disclaimers" icon={Scale}>
-              <Warn>Please read this section carefully as it limits BugAudit Engine's liability to you.</Warn>
+              <Warn>Please read this section carefully as it limits BugAudit's liability to you.</Warn>
               <P>THE SERVICE IS PROVIDED "AS IS" WITHOUT ANY WARRANTIES OF ANY KIND, EITHER EXPRESS OR IMPLIED. WE DO NOT WARRANT THAT THE SERVICE WILL IDENTIFY ALL VULNERABILITIES, BE UNINTERRUPTED, OR BE ERROR-FREE.</P>
               <P>TO THE MAXIMUM EXTENT PERMITTED BY LAW, KINETIC ARCHIVE SHALL NOT BE LIABLE FOR ANY INDIRECT, INCIDENTAL, SPECIAL, CONSEQUENTIAL, OR PUNITIVE DAMAGES. OUR TOTAL LIABILITY SHALL NOT EXCEED THE AMOUNT PAID BY YOU IN THE PRECEDING 12 MONTHS.</P>
               <Sub>Indemnification</Sub>
@@ -305,7 +367,7 @@ function TCModal({ onClose }: { onClose: () => void }) {
                 ))}
               </div>
               <P>General inquiries: 2 business days · Security reports: 24 hours · Privacy requests: 30 days</P>
-              <P>Kinetic Archive / BugAudit Engine · Anand, Gujarat, India</P>
+              <P>Kinetic Archive / BugAudit · Anand, Gujarat, India</P>
             </Sec>
             <div style={{ borderTop: `1px solid ${T.border}`, paddingTop: '1.5rem', fontSize: '0.75rem', color: T.mutedLight, lineHeight: 1.7, fontFamily: "'Manrope', sans-serif" }}>
               <p style={{ margin: 0 }}>These Terms were last updated on <strong style={{ color: T.text }}>March 21, 2026</strong>. © 2026 Kinetic Archive. All rights reserved.</p>
@@ -326,16 +388,17 @@ function TCModal({ onClose }: { onClose: () => void }) {
 // ─── Live Terminal ────────────────────────────────────────────────────────────
 function LiveTerminal() {
   const LINES = [
-    { text: '$ bugaudit scan --engine=all --target=./src --format=json', color: '#374151' },
-    { text: '[+] Initializing SonarQube core...  OK', color: '#16a34a', delay: 600 },
-    { text: '[+] Booting Trivy container scanner...  OK', color: '#16a34a', delay: 1200 },
-    { text: '[+] Loading OWASP ZAP rules (312 checks)...  OK', color: '#16a34a', delay: 1800 },
-    { text: '[!] AST Analysis complete. Found 3 vulnerabilities.', color: '#d97706', delay: 2400 },
-    { text: '  ⚠  CRITICAL  SQL injection @ src/db/query.ts:42', color: '#dc2626', delay: 2900 },
-    { text: '  ⚠  HIGH      XSS @ src/api/input.ts:17', color: '#d97706', delay: 3300 },
-    { text: '  ⚠  MEDIUM    Hardcoded secret @ src/config.ts:8', color: '#2563eb', delay: 3700 },
-    { text: 'Report: https://bugaudit.io/r/c34-9ff  [3 issues]', color: '#2563eb', delay: 4200 },
-    { text: '$ _', color: '#9ca3af', delay: 4800 },
+    { text: '$ bugaudit workspace run --source=repo --lanes=codescan,security,codepulse', color: '#374151' },
+    { text: '[+] Preparing scan workspace and credit bucket...  OK', color: '#16a34a', delay: 600 },
+    { text: '[+] Running Code Scan report builder...  OK', color: '#16a34a', delay: 1200 },
+    { text: '[+] Running Security dependency checks...  OK', color: '#16a34a', delay: 1800 },
+    { text: '[+] Computing CodePulse health breakdown...  OK', color: '#16a34a', delay: 2400 },
+    { text: '[!] Findings normalized. 3 issues need review.', color: '#d97706', delay: 3000 },
+    { text: '  - HIGH      SQL injection @ src/db/query.ts:42', color: '#dc2626', delay: 3500 },
+    { text: '  - MEDIUM    Hardcoded secret @ src/config.ts:8', color: '#d97706', delay: 3900 },
+    { text: '  - INFO      Complexity spike in services/reporting.ts', color: '#2563eb', delay: 4300 },
+    { text: 'HTML report ready - issue routing unlocked - Helios follow-up available', color: '#2563eb', delay: 4700 },
+    { text: '$ _', color: '#9ca3af', delay: 5200 },
   ];
   const [n, setN] = useState(0);
   useEffect(() => {
@@ -386,77 +449,88 @@ function MagBtn({ children, style = {}, onClick }: { children: React.ReactNode; 
 // ─── Engine data ──────────────────────────────────────────────────────────────
 const engineData = [
   {
-    id: 1, name: 'SonarQube', icon: Code2, status: 'live' as const, energy: 95, relatedIds: [2, 3],
-    desc: 'Continuous inspection of code quality with integrated dashboard visualizations.',
+    id: 1, name: 'Code Scan', icon: Code2, status: 'live' as const, energy: 96, relatedIds: [2, 5],
+    desc: 'Static code review with HTML reporting, issue normalization, and workspace history.',
     color: '#2563eb', gradient: 'linear-gradient(135deg, #2563eb, #0891b2)',
-    tagline: 'Catch bugs and vulnerabilities in every commit.',
-    longDesc: 'SonarQube is the leading static analysis platform used by over 400,000 organizations worldwide. It performs deep AST-level analysis across 30+ programming languages, detecting bugs, security vulnerabilities, code smells, and technical debt in real time. With BugAudit Engine, SonarQube runs automatically on every push and pull request — giving your team instant, actionable feedback before code ever reaches production.',
-    stats: [{ label: 'Languages Supported', value: '30+' },{ label: 'Rules Checked', value: '5,000+' },{ label: 'Avg Scan Time', value: '< 45s' },{ label: 'False Positive Rate', value: '< 2%' }],
-    features: ['Deep AST analysis across Java, JS, Python, Go, C# and 25+ more','Security hotspot detection mapped to OWASP Top 10 & CWE','Quality gate enforcement — block merges on critical issues','Technical debt tracking with estimated remediation time','Branch and PR decoration with inline code annotations','Custom rule configuration per project or organization'],
-    useCases: ['Code Quality Gates', 'Security Hotspots', 'Technical Debt', 'CI/CD Integration'],
-    website: 'sonarqube.org',
+    tagline: 'Review source quality and findings without leaving the dashboard.',
+    longDesc: 'Code Scan is the primary review lane behind the scan workspace. It accepts repositories or uploaded archives, runs the core analysis pipeline, writes progress stages back to the workspace, and publishes an HTML report that the team can open directly inside BugAudit before triaging issues.',
+    stats: [{ label: 'Primary Inputs', value: 'Git + ZIP' },{ label: 'Report Output', value: 'HTML' },{ label: 'Progress States', value: '8+' },{ label: 'Wallet Bucket', value: 'codescan' }],
+    features: ['Repository clone and archive ingestion paths are both supported','Progress labels move from queued through results generation in the scan history','Reports are stored per run and can be reopened from the dashboard','Findings can be routed into team review and issue assignment flows','Credits are charged from personal or team wallets based on workspace choice','Scan failures return credits automatically when the pipeline cannot complete'],
+    useCases: ['Repo Review', 'ZIP Uploads', 'HTML Reports', 'Team Triage'],
+    website: '/scan',
+    poweredBy: 'SonarQube',
+    poweredByDesc: 'Industry-standard static analysis engine trusted by thousands of engineering teams.',
   },
   {
-    id: 2, name: 'Apache JMeter', icon: Activity, status: 'live' as const, energy: 88, relatedIds: [1],
-    desc: 'Performance heatmaps and real-time load testing telemetry in your browser.',
-    color: '#dc2626', gradient: 'linear-gradient(135deg, #dc2626, #c0392b)',
-    tagline: 'Stress-test your APIs before users do.',
-    longDesc: 'Apache JMeter is the gold-standard open-source tool for load and performance testing. BugAudit Engine wraps JMeter with a visual test-plan builder, real-time telemetry dashboards, and automated regression detection. Run thousands of concurrent virtual users against your APIs, microservices, and web apps — then get a full performance report with latency percentiles, throughput graphs, and error rate breakdowns delivered straight to your dashboard.',
-    stats: [{ label: 'Max Virtual Users', value: '50,000' },{ label: 'Protocols', value: '12+' },{ label: 'Report Metrics', value: '40+' },{ label: 'Test Plan Formats', value: 'JMX / YAML' }],
-    features: ['HTTP, HTTPS, WebSocket, JDBC, FTP and 8 more protocols','Visual test-plan builder — no XML editing required','Real-time latency, throughput, and error rate graphs','Baseline regression: auto-flag regressions vs previous runs','Distributed testing across multiple load-generator nodes','CSV-driven parameterized test scenarios'],
-    useCases: ['Load Testing', 'API Stress Testing', 'Performance Regression', 'Capacity Planning'],
-    website: 'jmeter.apache.org',
-  },
-  {
-    id: 3, name: 'OWASP ZAP', icon: Shield, status: 'live' as const, energy: 40, relatedIds: [1, 4],
-    desc: 'Automated web vulnerability scanning with visual path exploration.',
+    id: 2, name: 'Security', icon: Shield, status: 'live' as const, energy: 91, relatedIds: [1, 6],
+    desc: 'Dedicated security lane for dependency and vulnerability-focused review.',
     color: '#16a34a', gradient: 'linear-gradient(135deg, #16a34a, #059669)',
-    tagline: 'Find web vulnerabilities automatically, every release.',
-    longDesc: 'OWASP ZAP (Zed Attack Proxy) is the world\'s most widely used web application security scanner, maintained by the Open Worldwide Application Security Project. BugAudit Engine integrates ZAP\'s active and passive scanning modes into your CI pipeline, automatically crawling your web app, fuzzing inputs, and mapping attack surfaces — then generating a prioritized vulnerability report aligned to the OWASP Top 10.',
-    stats: [{ label: 'Vulnerability Classes', value: '150+' },{ label: 'OWASP Top 10', value: 'Full Coverage' },{ label: 'Scan Modes', value: 'Active + Passive' },{ label: 'Auth Support', value: 'Form / OAuth / JWT' }],
-    features: ['Active scanning: fuzzes inputs to find injection, XSS, CSRF and more','Passive scanning: monitors traffic without sending attack payloads','Authenticated scans via form login, OAuth 2.0, and API keys','Ajax spider for single-page applications and React/Vue frontends','Full OWASP Top 10 coverage with CWE and CVE cross-references','Scriptable rules using JavaScript, Python or Groovy'],
-    useCases: ['DAST Scanning', 'OWASP Top 10', 'Auth Testing', 'SPA Security'],
-    website: 'zaproxy.org',
+    tagline: 'Run security-focused checks when the release needs risk clarity fast.',
+    longDesc: 'The Security lane is billed separately from Code Scan and is designed for vulnerability-focused review. It plugs into the same workspace model, stores generated reports alongside scan history, and keeps remediation discussion close to the findings instead of spreading it across external tools.',
+    stats: [{ label: 'Bucket', value: 'security' },{ label: 'Report View', value: 'HTML' },{ label: 'Team Aware', value: 'Yes' },{ label: 'Credit Source', value: 'Personal / Team' }],
+    features: ['Runs as a first-class scan mode inside the shared scan pipeline','Separates security credits from general code-scan credits','Feeds the same approval, notification, and team review flow as other reports','Supports repository and upload-based analysis requests','Stores run metadata, progress updates, and final report state in the workspace','Designed to sit beside Code Scan, not outside it'],
+    useCases: ['Vulnerability Review', 'Release Gates', 'Security Reports', 'Approval Flow'],
+    website: '/scan',
+    poweredBy: 'OWASP ZAP',
+    poweredByDesc: 'The world\'s most widely used open-source web app security scanner, maintained by OWASP.',
   },
   {
-    id: 4, name: 'Trivy', icon: Box, status: 'live' as const, energy: 30, relatedIds: [3, 5],
-    desc: 'Container image auditing with interactive layered dependency maps.',
-    color: '#0891b2', gradient: 'linear-gradient(135deg, #0891b2, #2563eb)',
-    tagline: 'Scan containers and IaC before they hit the registry.',
-    longDesc: 'Trivy by Aqua Security is the fastest comprehensive vulnerability scanner for container images, filesystems, Git repositories, and Infrastructure-as-Code. BugAudit Engine runs Trivy on every Docker image build and Terraform/Helm change, delivering an interactive layered dependency map that shows exactly which base image layer or package introduced each CVE — so your team can fix the root cause, not just patch symptoms.',
-    stats: [{ label: 'CVE Database', value: '200,000+' },{ label: 'Scan Speed', value: '< 10s / image' },{ label: 'IaC Frameworks', value: 'TF / Helm / CF' },{ label: 'OS Families', value: '20+' }],
-    features: ['Container image scanning across Docker Hub, ECR, GCR and GHCR','Filesystem and Git repo scanning for secrets and misconfigurations','Terraform, Helm, CloudFormation and Kubernetes manifest checks','SBOM generation in SPDX and CycloneDX formats','Severity filtering by CVSS score with fix-availability tagging','CI integration with exit-code gating for critical/high CVEs'],
-    useCases: ['Container Security', 'IaC Scanning', 'SBOM Generation', 'Supply Chain'],
-    website: 'trivy.dev',
+    id: 3, name: 'JMeter Performance', icon: Activity, status: 'live' as const, energy: 89, relatedIds: [1, 4],
+    desc: 'Profile-driven performance runs with HTML reports, metrics, and cost previews.',
+    color: '#dc2626', gradient: 'linear-gradient(135deg, #dc2626, #f97316)',
+    tagline: 'Measure load behavior with workspace-native performance runs.',
+    longDesc: 'The performance engine wraps JMeter behind a structured API. Teams can run smoke, load, stress, soak, or spike profiles, spend performance credits from personal or team wallets, and review metrics such as latency percentiles, throughput trends, response codes, and top failure messages from a saved run record.',
+    stats: [{ label: 'Profiles', value: '5 presets' },{ label: 'Credits Cap', value: '320 max' },{ label: 'Report Types', value: 'HTML + Raw' },{ label: 'Bucket', value: 'performance' }],
+    features: ['Supports smoke, load, stress, soak, and spike testing profiles','Estimates credits before the run using thread, duration, endpoint, and auth inputs','Stores HTML reports, raw JMeter output, and metrics per run','Performance history is visible per user and shared across team access when applicable','Notifications fire when a run completes or needs review','Health score, latency, throughput, and failure distribution are exposed in the report surface'],
+    useCases: ['Load Testing', 'Regression Checks', 'API Endpoints', 'Capacity Review'],
+    website: '/performance',
+    poweredBy: 'Apache JMeter',
+    poweredByDesc: 'Open-source load testing tool by Apache, designed to measure performance across protocols.',
   },
   {
-    id: 5, name: 'Snyk', icon: Terminal, status: 'live' as const, energy: 25, relatedIds: [4, 6],
-    desc: 'Supply chain vulnerability tracking with collaborative team workflows.',
-    color: '#7c3aed', gradient: 'linear-gradient(135deg, #7c3aed, #6d28d9)',
-    tagline: 'Secure every dependency across your entire supply chain.',
-    longDesc: 'Snyk is the developer-first security platform trusted by over 2.5 million developers. It continuously monitors your open-source dependencies, container base images, and proprietary code for known vulnerabilities — and automatically opens fix PRs the moment a patch is available. BugAudit Engine surfaces Snyk findings directly in your dashboard alongside your other scan results, giving you a single unified view of supply-chain risk.',
-    stats: [{ label: 'Vulnerability DB', value: '1.2M+ entries' },{ label: 'Package Ecosystems', value: '20+ (npm, PyPI…)' },{ label: 'Auto Fix PRs', value: 'Supported' },{ label: 'License Scanning', value: 'Included' }],
-    features: ['Dependency scanning for npm, PyPI, Maven, Go modules and 16 more','Automated fix pull requests with one-click merge','License compliance checks against custom policy rules','Container base image recommendations to reduce attack surface','Developer IDE plugins for real-time feedback in VS Code and JetBrains','Organisation-level reporting with risk trend dashboards'],
-    useCases: ['SCA / Dependencies', 'Auto Fix PRs', 'License Compliance', 'IDE Security'],
-    website: 'snyk.io',
+    id: 4, name: 'Helios AI', icon: Sparkles, status: 'live' as const, energy: 84, relatedIds: [1, 2],
+    desc: 'AI-assisted follow-through for teams that need help turning findings into action.',
+    color: '#7c3aed', gradient: 'linear-gradient(135deg, #7c3aed, #4f46e5)',
+    tagline: 'Move from report output to guided remediation faster.',
+    longDesc: 'Helios is the AI layer integrated into the backend as its own route family. It is positioned as the follow-through lane after a scan is complete, helping teams turn report output into clearer next steps when a developer or reviewer needs a faster explanation of what to fix and why it matters.',
+    stats: [{ label: 'Route Family', value: '/helios' },{ label: 'Role', value: 'AI guidance' },{ label: 'Best With', value: 'Completed reports' },{ label: 'Workflow', value: 'Post-scan' }],
+    features: ['Lives in the same FastAPI backend as the core scan and performance lanes','Complements report review rather than replacing it','Fits naturally after issue review, approvals, and assignment flows','Gives the landing page a clear remediation story beyond raw findings','Works alongside the dashboard instead of sending users to a separate tool','Keeps AI guidance framed around actual generated reports'],
+    useCases: ['Fix Guidance', 'Triage Support', 'Remediation Context', 'Team Handoffs'],
+    website: '/helios',
+    poweredBy: 'Helios AI Engine',
+    poweredByDesc: 'Proprietary BugAudit AI engine trained on vulnerability patterns and remediation playbooks.',
   },
   {
-    id: 6, name: 'Checkmarx', icon: Lock, status: 'live' as const, energy: 20, relatedIds: [5],
-    desc: 'Enterprise-scale AST management with centralized compliance dashboards.',
+    id: 5, name: 'CodePulse Beta', icon: Radar, status: 'live' as const, energy: 87, relatedIds: [1, 6],
+    desc: 'Project health scanning with risky-file ranking, caching, and detailed breakdowns.',
+    color: '#0f766e', gradient: 'linear-gradient(135deg, #0f766e, #14b8a6)',
+    tagline: 'Spot complexity drift, risk clusters, and code health issues early.',
+    longDesc: 'CodePulse is the project-health lane exposed through both dedicated engine routes and the DevSecOps workbench. It can scan local paths, cloned repositories, uploaded archives, or folders, calculate health breakdowns, cache recent results, and store run history with summary and result payloads for later export.',
+    stats: [{ label: 'Default Risk List', value: 'Top 10' },{ label: 'Cache', value: 'Enabled' },{ label: 'Exports', value: 'JSON' },{ label: 'Bucket', value: 'codepulse' }],
+    features: ['Accepts path, GitHub, ZIP, and uploaded-folder sources','Stores summary, result payload, and health breakdown per run','Can invalidate cache or recompute health breakdowns on demand','Tracks credits in a dedicated CodePulse bucket','Supports include-extension and exclude-directory controls','Designed for chart-ready frontend visualization and risky-file review'],
+    useCases: ['Code Health', 'Risk Hotspots', 'Folder Uploads', 'JSON Export'],
+    website: '/codepulse',
+    poweredBy: 'CodePulse Engine',
+    poweredByDesc: 'BugAudit\'s proprietary health analysis engine for complexity, risk, and maintainability scoring.',
+  },
+  {
+    id: 6, name: 'SupplyLens SBOM', icon: Box, status: 'live' as const, energy: 90, relatedIds: [2, 5],
+    desc: 'SBOM and dependency intelligence with export-friendly workspace runs.',
     color: '#d97706', gradient: 'linear-gradient(135deg, #d97706, #f59e0b)',
-    tagline: 'Enterprise SAST and compliance at the speed of DevOps.',
-    longDesc: 'Checkmarx One is the industry-leading application security testing platform for enterprise teams, trusted by 40% of the Fortune 100. It combines SAST, SCA, IaC security, and API security into a single correlated engine that eliminates duplicate findings and prioritizes what truly matters. BugAudit Engine integrates Checkmarx into your existing pipeline, feeding its results into your unified compliance and risk dashboard alongside all other engines.',
-    stats: [{ label: 'Fortune 100 Customers', value: '40%' },{ label: 'Languages', value: '35+' },{ label: 'Compliance Frameworks', value: 'PCI, SOC2, ISO' },{ label: 'AST Capabilities', value: 'SAST+SCA+IaC+API' }],
-    features: ['Proprietary data-flow analysis to trace taint from source to sink','Correlated results engine eliminates duplicate cross-engine findings','Built-in compliance reporting for PCI-DSS, SOC 2 and ISO 27001','API security testing including REST, GraphQL and gRPC','Incremental scanning — only re-scan changed code paths','RBAC-based workspace with audit logs for regulated industries'],
-    useCases: ['Enterprise SAST', 'Compliance Reporting', 'API Security', 'Taint Analysis'],
-    website: 'checkmarx.com',
+    tagline: 'Map package ecosystems, license data, and CycloneDX-style output in one lane.',
+    longDesc: 'SupplyLens is the SBOM and dependency-intelligence lane in the DevSecOps workbench. It accepts local paths, repositories, ZIP uploads, or folders, tracks a dedicated credit bucket, computes dependency stats, and stores exportable SBOM output so teams can review supply-chain data next to code, security, and performance results.',
+    stats: [{ label: 'Output', value: 'SBOM JSON' },{ label: 'Licenses', value: 'Optional' },{ label: 'Ecosystems', value: 'Detected' },{ label: 'Bucket', value: 'supplylens' }],
+    features: ['Generates SBOM-ready output from the same workspace used for scans','Supports include-dev-dependencies and license-info toggles','Stores run history and export payloads for later download','Can ingest repositories, ZIP files, folders, or direct paths','Returns dependency stats alongside the raw SBOM payload','Keeps supply-chain credits separate from scan, security, and performance usage'],
+    useCases: ['SBOM Export', 'Dependency Review', 'License Visibility', 'Supply Chain'],
+    website: '/devsecops/supplylens',
+    poweredBy: 'SupplyLens Engine',
+    poweredByDesc: 'BugAudit\'s dependency intelligence layer for SBOM generation and supply-chain risk analysis.',
   },
 ];
 
 // ─── Engine Detail Card (expanded inline) ─────────────────────────────────────
 function EngineExpandedCard({ engine, onBack }: { engine: typeof engineData[0]; onBack: () => void }) {
   const Icon = engine.icon;
-  const isSonarQube = engine.id === 1;
   return (
     <motion.div
       initial={{ opacity: 0, scale: 0.97, y: 12 }}
@@ -466,27 +540,21 @@ function EngineExpandedCard({ engine, onBack }: { engine: typeof engineData[0]; 
       <div style={{ height: 4, background: engine.gradient }} />
       <div style={{ padding: '20px 24px', borderBottom: `1px solid ${T.border}`, display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
-          <div style={{ 
-            width: 52, 
-            height: 52, 
-            borderRadius: 14, 
-            background: 'white', 
-            border: `1px solid ${T.border}`, 
-            display: 'flex', 
-            alignItems: 'center', 
-            justifyContent: 'center', 
-            flexShrink: 0, 
-            overflow: 'hidden', 
+          <div style={{
+            width: 52,
+            height: 52,
+            borderRadius: 14,
+            background: 'white',
+            border: `1px solid ${T.border}`,
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            flexShrink: 0,
+            overflow: 'hidden',
             boxShadow: `0 4px 16px ${engine.color}30`,
-            padding: isSonarQube ? 4 : 0
+            padding: 4,
           }}>
-            {isSonarQube ? (
-              <img src={SONARQUBE_LOGO} alt={engine.name} style={{ width: '100%', height: '100%', objectFit: 'contain' }} />
-            ) : ENGINE_LOGOS[engine.id] ? (
-              <img src={ENGINE_LOGOS[engine.id]} alt={engine.name} style={{ width: '100%', height: '100%', objectFit: 'contain', padding: 6 }} />
-            ) : (
-              <Icon size={22} color="white" />
-            )}
+            <img src={ENGINE_LOGOS[engine.id]} alt={engine.name} style={{ width: '100%', height: '100%', objectFit: 'contain' }} />
           </div>
           <div>
             <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 3 }}>
@@ -497,11 +565,35 @@ function EngineExpandedCard({ engine, onBack }: { engine: typeof engineData[0]; 
           </div>
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-          <div style={{ display: 'flex', gap: 6 }}>
+          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
             {engine.useCases.map((uc, i) => (<span key={i} style={{ fontSize: 11, fontWeight: 600, padding: '3px 10px', borderRadius: 20, background: `${engine.color}12`, color: engine.color, border: `1px solid ${engine.color}30`, fontFamily: "'Manrope', sans-serif" }}>{uc}</span>))}
           </div>
-          <button onClick={onBack} style={{ marginLeft: 8, width: 32, height: 32, borderRadius: 8, border: `1px solid ${T.border}`, background: 'white', display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', color: T.muted }}>
-            <X size={14} />
+          {/* ── Exit / Close button ── */}
+          <button
+            onClick={onBack}
+            title="Close engine details"
+            style={{
+              marginLeft: 8,
+              display: 'flex',
+              alignItems: 'center',
+              gap: 5,
+              padding: '7px 14px',
+              borderRadius: 9,
+              border: `1px solid ${T.border}`,
+              background: '#f9fafb',
+              cursor: 'pointer',
+              color: T.muted,
+              fontSize: 12,
+              fontWeight: 600,
+              fontFamily: "'Manrope', sans-serif",
+              transition: 'all 0.15s',
+              flexShrink: 0,
+            }}
+            onMouseEnter={e => { e.currentTarget.style.background = '#fee2e2'; e.currentTarget.style.borderColor = '#fca5a5'; e.currentTarget.style.color = '#dc2626'; }}
+            onMouseLeave={e => { e.currentTarget.style.background = '#f9fafb'; e.currentTarget.style.borderColor = T.border; e.currentTarget.style.color = T.muted; }}
+          >
+            <X size={13} />
+            Close
           </button>
         </div>
       </div>
@@ -509,6 +601,17 @@ function EngineExpandedCard({ engine, onBack }: { engine: typeof engineData[0]; 
         <div style={{ padding: '20px 22px', borderRight: `1px solid ${T.border}` }}>
           <div style={{ fontSize: 11, fontWeight: 600, color: T.mutedLight, textTransform: 'uppercase', letterSpacing: '0.08em', marginBottom: 12, fontFamily: "'Manrope', sans-serif" }}>Overview</div>
           <p style={{ color: T.muted, fontSize: '0.8rem', lineHeight: 1.75, margin: '0 0 16px', fontFamily: "'Manrope', sans-serif" }}>{engine.longDesc}</p>
+          {/* Powered By badge */}
+          <div style={{ background: `${engine.color}08`, border: `1px solid ${engine.color}25`, borderRadius: 10, padding: '10px 12px', marginBottom: 14, display: 'flex', alignItems: 'center', gap: 10 }}>
+            <div style={{ width: 32, height: 32, borderRadius: 8, overflow: 'hidden', flexShrink: 0, border: `1px solid ${T.border}` }}>
+              <img src={ENGINE_LOGOS[engine.id]} alt={engine.poweredBy} style={{ width: '100%', height: '100%', objectFit: 'contain' }} />
+            </div>
+            <div>
+              <div style={{ fontSize: 9, fontWeight: 700, color: T.mutedLight, textTransform: 'uppercase', letterSpacing: '0.08em', fontFamily: "'Manrope', sans-serif" }}>Powered by</div>
+              <div style={{ fontSize: 12, fontWeight: 700, color: engine.color, fontFamily: "'Sora', sans-serif" }}>{engine.poweredBy}</div>
+              <div style={{ fontSize: 10, color: T.muted, lineHeight: 1.4, fontFamily: "'Manrope', sans-serif", marginTop: 1 }}>{engine.poweredByDesc}</div>
+            </div>
+          </div>
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
             {engine.stats.map((s, i) => (
               <motion.div key={i} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: i * 0.07 }}
@@ -563,6 +666,33 @@ function EngineExpandedCard({ engine, onBack }: { engine: typeof engineData[0]; 
               Run a Scan →
             </button>
           </div>
+          {/* Bottom close button */}
+          <div style={{ marginTop: 10 }}>
+            <button
+              onClick={onBack}
+              style={{
+                width: '100%',
+                padding: '9px 0',
+                borderRadius: 10,
+                fontWeight: 600,
+                fontSize: 13,
+                background: 'transparent',
+                color: T.muted,
+                border: `1px solid ${T.border}`,
+                cursor: 'pointer',
+                fontFamily: "'Manrope', sans-serif",
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: 6,
+                transition: 'all 0.15s',
+              }}
+              onMouseEnter={e => { e.currentTarget.style.background = '#fee2e2'; e.currentTarget.style.borderColor = '#fca5a5'; e.currentTarget.style.color = '#dc2626'; }}
+              onMouseLeave={e => { e.currentTarget.style.background = 'transparent'; e.currentTarget.style.borderColor = T.border; e.currentTarget.style.color = T.muted; }}
+            >
+              <X size={13} /> Back to Engines
+            </button>
+          </div>
         </div>
       </div>
     </motion.div>
@@ -609,7 +739,6 @@ function OrbitalCarousel() {
             style={{ background: 'white', border: `1px solid ${T.border}`, borderRadius: 20, overflow: 'hidden', boxShadow: '0 8px 40px rgba(0,0,0,0.09), 0 2px 8px rgba(0,0,0,0.05)', width: '100%', height: 500, display: 'flex', alignItems: 'center', justifyContent: 'center', position: 'relative' }}>
             <div style={{ position: 'absolute', width: 360, height: 360, borderRadius: '50%', border: `1px solid ${T.border}`, pointerEvents: 'none' }} />
             <div style={{ position: 'absolute', width: 240, height: 240, borderRadius: '50%', border: `1px dashed #e5e7eb`, pointerEvents: 'none' }} />
-            {/* ── Fixed: Command is now imported ── */}
             <div style={{ position: 'absolute', zIndex: 10 }}>
               <motion.div animate={{ scale: [1, 1.08, 1] }} transition={{ repeat: Infinity, duration: 2.5 }}
                 style={{ width: 56, height: 56, borderRadius: '50%', background: '#111827', display: 'flex', alignItems: 'center', justifyContent: 'center', boxShadow: '0 4px 20px rgba(17,24,39,0.3)' }}>
@@ -621,7 +750,6 @@ function OrbitalCarousel() {
               const Icon = item.icon;
               const isZooming = zoomingId === item.id;
               const otherZooming = zoomingId !== null && zoomingId !== item.id;
-              const isSonarQube = item.id === 1;
               return (
                 <div key={item.id}
                   style={{ position: 'absolute', left: '50%', top: '50%', transform: `translate(calc(${pos.x}px - 24px), calc(${pos.y}px - 24px))`, zIndex: isZooming ? 999 : 10, opacity: otherZooming ? 0.2 : 1, cursor: zoomingId ? 'default' : 'pointer', transition: 'opacity 0.3s', pointerEvents: zoomingId ? 'none' : 'auto' }}
@@ -631,26 +759,24 @@ function OrbitalCarousel() {
                     transition={isZooming ? { duration: 0.5, ease: [0.4, 0, 0.2, 1] } : { repeat: Infinity, duration: 2.5, delay: index * 0.4 }}
                     whileHover={zoomingId ? {} : { scale: 1.2, y: -3, boxShadow: `0 8px 24px ${item.color}40` }}
                     whileTap={zoomingId ? {} : { scale: 0.9 }}
-                    style={{ 
-                      width: 48, 
-                      height: 48, 
-                      borderRadius: 14, 
-                      display: 'flex', 
-                      alignItems: 'center', 
-                      justifyContent: 'center', 
-                      background: 'white', 
-                      border: `1px solid ${T.border}`, 
-                      overflow: 'hidden', 
+                    style={{
+                      width: 48,
+                      height: 48,
+                      borderRadius: 14,
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      background: 'white',
+                      border: `1px solid ${T.border}`,
+                      overflow: 'hidden',
                       boxShadow: '0 2px 8px rgba(0,0,0,0.1)',
-                      padding: isSonarQube ? 4 : 0
+                      padding: 4,
                     }}>
-                    {isSonarQube ? (
-                      <img src={SONARQUBE_LOGO} alt={item.name} style={{ width: '100%', height: '100%', objectFit: 'contain' }} />
-                    ) : ENGINE_LOGOS[item.id] ? (
-                      <img src={ENGINE_LOGOS[item.id]} alt={item.name} style={{ width: '100%', height: '100%', objectFit: 'contain', padding: 5 }} />
-                    ) : (
-                      <Icon size={18} color="white" />
-                    )}
+                    <img
+                      src={ENGINE_LOGOS[item.id]}
+                      alt={item.name}
+                      style={{ width: '100%', height: '100%', objectFit: 'contain' }}
+                    />
                   </motion.div>
                   <div style={{ position: 'absolute', top: 52, left: '50%', transform: 'translateX(-50%)', whiteSpace: 'nowrap', fontSize: 10, fontWeight: 600, color: T.mutedLight, letterSpacing: '0.06em', textTransform: 'uppercase', pointerEvents: 'none', fontFamily: "'Manrope', sans-serif", opacity: otherZooming ? 0 : 1, transition: 'opacity 0.3s' }}>{item.name}</div>
                   <div style={{ position: 'absolute', top: 64, left: '50%', transform: 'translateX(-50%)', whiteSpace: 'nowrap' }}>
@@ -668,16 +794,16 @@ function OrbitalCarousel() {
 
 // ─── Feature Card ─────────────────────────────────────────────────────────────
 const FEATURES = [
-  { title: 'CLI-First Design', desc: 'Every action is keyboard-accessible and scriptable.', icon: Terminal, color: '#2563eb' },
-  { title: 'Real-time Telemetry', desc: 'Streaming logs, live diffs, instant error surfacing — no refresh needed.', icon: Activity, color: '#16a34a' },
-  { title: 'API-First Architecture', desc: 'Webhooks, REST & GraphQL. Plug into your CI/CD in minutes.', icon: Cpu, color: '#7c3aed' },
-  { title: 'Multi-Engine Support', desc: 'SonarQube, JMeter, Trivy and more — one unified dashboard.', icon: Database, color: '#d97706' },
-  { title: 'Zero-Config Cloud', desc: 'Spin up a full audit environment in seconds. No YAML, no infra work.', icon: Globe, color: '#0891b2' },
-  { title: 'Smart Alerting', desc: 'Get notified on critical findings via Slack, email, or webhook.', icon: Bell, color: '#dc2626' },
-  { title: 'Role-Based Access', desc: 'Multi-user RBAC with workspace management.', icon: Key, color: '#059669' },
-  { title: 'Deep Analytics', desc: 'Trend graphs, heatmaps and vulnerability lifecycle dashboards.', icon: BarChart2, color: '#2563eb' },
-  { title: 'Git Integration', desc: 'Auto-scan on every PR. Block merges on critical issues.', icon: GitBranch, color: '#16a34a' },
-  { title: 'Custom Rule Engine', desc: 'Write your own audit rules. Full control over what gets flagged.', icon: Settings, color: '#6b7280' },
+  { title: 'Unified Audit Workspace', desc: 'Keep code scan, security, performance, AI follow-up, and supply-chain review inside one dashboard.', icon: LayoutDashboard, color: '#2563eb' },
+  { title: 'Multi-Source Intake', desc: 'Run analysis from repositories, ZIP uploads, local folders, or direct project paths depending on the engine.', icon: GitBranch, color: '#16a34a' },
+  { title: 'Team Review Flow', desc: 'Approve reports, assign issues to developers, and notify the right people without leaving the workspace.', icon: Users, color: '#7c3aed' },
+  { title: 'Dedicated Credit Buckets', desc: 'Track codescan, security, performance, codepulse, and supplylens usage separately across personal and team wallets.', icon: CreditCard, color: '#0891b2' },
+  { title: 'HTML + JSON Outputs', desc: 'Open embedded HTML reports for scan and performance lanes and export JSON payloads for CodePulse and SupplyLens runs.', icon: FileText, color: '#d97706' },
+  { title: 'CodePulse Health Maps', desc: 'Rank risky files, inspect health breakdowns, and review chart-ready project metrics in the beta health lane.', icon: Radar, color: '#0f766e' },
+  { title: 'SupplyLens SBOM', desc: 'Generate dependency stats and SBOM-ready output with license and ecosystem visibility built in.', icon: Box, color: '#f59e0b' },
+  { title: 'Profiled JMeter Runs', desc: 'Launch smoke, load, stress, soak, or spike tests and keep the report history tied to the project workspace.', icon: Activity, color: '#dc2626' },
+  { title: 'Helios AI Follow-Through', desc: 'Turn completed reports into clearer remediation next steps when the team needs faster context.', icon: Sparkles, color: '#6b7280' },
+  { title: 'Notifications + Ownership', desc: 'Surface completed runs, approvals, and assignments through the notification and team management flows.', icon: Bell, color: '#2563eb' },
 ];
 
 function FeatureCard({ title, desc, icon: Icon, color }: { title: string; desc: string; icon: React.ElementType; color: string; index: number }) {
@@ -732,13 +858,13 @@ function PricingModal({ onClose }: { onClose: () => void }) {
       scans: '20 scans / mo',
       features: [
         { text: '20 scans per month', ok: true },
-        { text: 'SonarQube & JMeter engines', ok: true },
+        { text: 'Code Scan, Security, and JMeter lanes', ok: true },
         { text: '90-day report retention', ok: true },
         { text: 'Basic vulnerability detection', ok: true },
         { text: 'Email scan notifications', ok: true },
         { text: 'API access (500 req/day)', ok: true },
         { text: 'Web dashboard access', ok: true },
-        { text: 'All 6 scanning engines', ok: false },
+        { text: 'All 6 workspace engines', ok: false },
         { text: 'CI/CD pipeline integration', ok: false },
         { text: 'Slack & webhook alerts', ok: false },
       ],
@@ -755,7 +881,7 @@ function PricingModal({ onClose }: { onClose: () => void }) {
       scans: 'Unlimited scans',
       features: [
         { text: 'Unlimited scans', ok: true },
-        { text: 'All 6 scanning engines', ok: true },
+        { text: 'All 6 workspace engines', ok: true },
         { text: '1-year report retention', ok: true },
         { text: 'Advanced vulnerability detection', ok: true },
         { text: 'Slack & webhook alerts', ok: true },
@@ -778,7 +904,7 @@ function PricingModal({ onClose }: { onClose: () => void }) {
       scans: 'Unlimited scans',
       features: [
         { text: 'Unlimited scans', ok: true },
-        { text: 'All 6 scanning engines', ok: true },
+        { text: 'All 6 workspace engines', ok: true },
         { text: '2-year report retention', ok: true },
         { text: 'Advanced vulnerability detection', ok: true },
         { text: 'Slack & webhook alerts', ok: true },
@@ -801,7 +927,7 @@ function PricingModal({ onClose }: { onClose: () => void }) {
       scans: 'Unlimited scans',
       features: [
         { text: 'Unlimited scans', ok: true },
-        { text: 'All 6 scanning engines', ok: true },
+        { text: 'All 6 workspace engines', ok: true },
         { text: 'Unlimited report retention', ok: true },
         { text: 'Dedicated scan infrastructure', ok: true },
         { text: 'Unlimited API access', ok: true },
@@ -824,7 +950,7 @@ function PricingModal({ onClose }: { onClose: () => void }) {
 
   const creditUses = [
     { action: 'Standard repo scan', cost: 1, icon: Shield },
-    { action: 'Deep scan (all 6 engines)', cost: 5, icon: Activity },
+    { action: 'Cross-lane review (all 6 workspace engines)', cost: 5, icon: Activity },
     { action: 'PR auto-trigger scan', cost: 1, icon: GitBranch },
     { action: 'Full re-scan of codebase', cost: 10, icon: Code2 },
     { action: 'Scheduled nightly scan', cost: 2, icon: Bell },
@@ -852,7 +978,6 @@ function PricingModal({ onClose }: { onClose: () => void }) {
             <div style={{ fontSize: 12.5, color: T.muted, fontFamily: "'Manrope', sans-serif" }}>Start free · Scale as you grow · No surprise bills</div>
           </div>
           <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-            {/* Tab pills */}
             <div style={{ display: 'flex', background: '#f3f4f6', border: `1px solid ${T.border}`, borderRadius: 10, padding: 3, gap: 2 }}>
               {(['plans', 'credits'] as const).map(tab => (
                 <button key={tab} onClick={() => setActiveTab(tab)}
@@ -862,7 +987,6 @@ function PricingModal({ onClose }: { onClose: () => void }) {
                 </button>
               ))}
             </div>
-            {/* Billing toggle — only on plans tab */}
             {activeTab === 'plans' && (
               <div style={{ display: 'flex', alignItems: 'center', gap: 7, background: '#f3f4f6', border: `1px solid ${T.border}`, borderRadius: 20, padding: '5px 14px' }}>
                 <span style={{ fontSize: '0.73rem', color: !isYearly ? T.text : T.mutedLight, fontWeight: !isYearly ? 700 : 400, fontFamily: "'Manrope', sans-serif" }}>Monthly</span>
@@ -882,80 +1006,42 @@ function PricingModal({ onClose }: { onClose: () => void }) {
         {/* ── Body ── */}
         <div className="pr-scroll" style={{ overflowY: 'auto', padding: '22px 28px 28px', flex: 1 }}>
 
-          {/* ── PLANS TAB ── */}
           {activeTab === 'plans' && (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-              {/* Plan cards — header row (name + price + pills + CTA all same height) */}
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 14 }}>
                 {plans.map(plan => (
                   <motion.div key={plan.name}
                     whileHover={{ y: -4, boxShadow: `0 16px 48px ${plan.accent}18` }}
                     transition={{ type: 'spring', stiffness: 420, damping: 30 }}
-                    style={{
-                      background: 'white',
-                      border: `1.5px solid ${plan.badge ? plan.accent + '55' : T.border}`,
-                      borderRadius: 18,
-                      overflow: 'hidden',
-                      display: 'flex',
-                      flexDirection: 'column',
-                      boxShadow: plan.badge ? `0 6px 28px ${plan.accent}14` : '0 2px 8px rgba(0,0,0,0.05)',
-                      position: 'relative',
-                    }}>
-                    {/* Accent top stripe */}
+                    style={{ background: 'white', border: `1.5px solid ${plan.badge ? plan.accent + '55' : T.border}`, borderRadius: 18, overflow: 'hidden', display: 'flex', flexDirection: 'column', boxShadow: plan.badge ? `0 6px 28px ${plan.accent}14` : '0 2px 8px rgba(0,0,0,0.05)', position: 'relative' }}>
                     <div style={{ height: 3, background: plan.accent, borderRadius: '18px 18px 0 0', flexShrink: 0 }} />
-
-                    {/* Badge */}
                     {plan.badge && (
-                      <div style={{ position: 'absolute', top: 14, right: 14, background: plan.accent, color: 'white', fontSize: 9, fontWeight: 700, padding: '3px 10px', borderRadius: 20, fontFamily: "'Manrope', sans-serif", letterSpacing: '0.07em', textTransform: 'uppercase' }}>
-                        {plan.badge}
-                      </div>
+                      <div style={{ position: 'absolute', top: 14, right: 14, background: plan.accent, color: 'white', fontSize: 9, fontWeight: 700, padding: '3px 10px', borderRadius: 20, fontFamily: "'Manrope', sans-serif", letterSpacing: '0.07em', textTransform: 'uppercase' }}>{plan.badge}</div>
                     )}
-
-                    {/* Plan name + price */}
                     <div style={{ padding: '18px 20px 14px' }}>
                       <div style={{ fontSize: 10.5, fontWeight: 700, color: plan.accent, fontFamily: "'Manrope', sans-serif", letterSpacing: '0.12em', textTransform: 'uppercase', marginBottom: 8 }}>{plan.name}</div>
                       <div style={{ display: 'flex', alignItems: 'baseline', gap: 3 }}>
                         <span style={{ fontSize: '2.1rem', fontWeight: 800, color: T.text, fontFamily: "'Sora', sans-serif", letterSpacing: '-0.04em', lineHeight: 1 }}>${isYearly ? plan.yearlyPrice : plan.monthlyPrice}</span>
                         <span style={{ fontSize: 12, color: T.mutedLight, fontFamily: "'Manrope', sans-serif" }}>/mo</span>
                       </div>
-                      {isYearly
-                        ? <div style={{ fontSize: 10, color: '#16a34a', fontFamily: 'monospace', marginTop: 3 }}>billed ${plan.yearlyPrice * 12}/yr</div>
-                        : <div style={{ fontSize: 10, color: 'transparent', fontFamily: 'monospace', marginTop: 3 }}>—</div>
-                      }
+                      {isYearly ? <div style={{ fontSize: 10, color: '#16a34a', fontFamily: 'monospace', marginTop: 3 }}>billed ${plan.yearlyPrice * 12}/yr</div> : <div style={{ fontSize: 10, color: 'transparent', fontFamily: 'monospace', marginTop: 3 }}>—</div>}
                       <p style={{ color: T.muted, fontSize: 11.5, lineHeight: 1.55, margin: '8px 0 0', fontFamily: "'Manrope', sans-serif" }}>{plan.desc}</p>
                     </div>
-
-                    {/* Info pills */}
                     <div style={{ padding: '0 20px 14px', display: 'flex', flexDirection: 'column', gap: 5 }}>
-                      {[
-                        { label: plan.users, Icon: Users },
-                        { label: plan.scans, Icon: Shield },
-                        { label: plan.scanCredits, Icon: Zap },
-                      ].map(({ label, Icon }) => (
+                      {[{ label: plan.users, Icon: Users }, { label: plan.scans, Icon: Shield }, { label: plan.scanCredits, Icon: Zap }].map(({ label, Icon }) => (
                         <div key={label} style={{ display: 'flex', alignItems: 'center', gap: 7, background: '#f8fafc', border: `1px solid ${T.border}`, borderRadius: 8, padding: '6px 10px' }}>
                           <Icon size={11} color={plan.accent} />
                           <span style={{ fontSize: 11.5, fontWeight: 600, color: T.text, fontFamily: "'Manrope', sans-serif" }}>{label}</span>
                         </div>
                       ))}
                     </div>
-
-                    {/* CTA — same level across all cards */}
                     <div style={{ padding: '0 20px 18px', marginTop: 'auto' }}>
                       <button onClick={() => { onClose(); if (plan.name !== 'Enterprise') navigate('/dashboard'); }}
                         className="pr-cta-btn"
-                        style={{
-                          width: '100%', padding: '11px 0', borderRadius: 10, fontWeight: 700, fontSize: 13, cursor: 'pointer',
-                          border: `1.5px solid ${plan.badge ? plan.accent : plan.accent + '80'}`,
-                          background: plan.badge ? plan.accent : 'transparent',
-                          color: plan.badge ? 'white' : plan.accent,
-                          fontFamily: "'Manrope', sans-serif",
-                          letterSpacing: '0.01em',
-                        }}>
+                        style={{ width: '100%', padding: '11px 0', borderRadius: 10, fontWeight: 700, fontSize: 13, cursor: 'pointer', border: `1.5px solid ${plan.badge ? plan.accent : plan.accent + '80'}`, background: plan.badge ? plan.accent : 'transparent', color: plan.badge ? 'white' : plan.accent, fontFamily: "'Manrope', sans-serif", letterSpacing: '0.01em' }}>
                         {plan.cta}
                       </button>
                     </div>
-
-                    {/* Divider + features */}
                     <div style={{ borderTop: `1px solid ${T.border}`, padding: '14px 20px 20px', flex: 1 }}>
                       <div style={{ fontSize: 10, fontWeight: 700, color: T.mutedLight, textTransform: 'uppercase', letterSpacing: '0.1em', marginBottom: 10, fontFamily: "'Manrope', sans-serif" }}>What's included</div>
                       <div style={{ display: 'flex', flexDirection: 'column', gap: 7 }}>
@@ -970,8 +1056,6 @@ function PricingModal({ onClose }: { onClose: () => void }) {
                   </motion.div>
                 ))}
               </div>
-
-              {/* Footer trust row */}
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', background: 'white', border: `1px solid ${T.border}`, borderRadius: 12, padding: '12px 20px' }}>
                 <div style={{ display: 'flex', gap: 24, alignItems: 'center' }}>
                   {[{ Icon: Shield, text: '14-day free trial on all plans' }, { Icon: Lock, text: 'Cancel anytime, no lock-in' }, { Icon: Zap, text: 'No setup or hidden fees' }].map(({ Icon, text }) => (
@@ -988,10 +1072,8 @@ function PricingModal({ onClose }: { onClose: () => void }) {
             </div>
           )}
 
-          {/* ── CREDITS TAB ── */}
           {activeTab === 'credits' && (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
-              {/* Intro banner */}
               <div style={{ background: 'white', border: `1px solid ${T.border}`, borderRadius: 16, padding: '18px 22px', display: 'flex', alignItems: 'flex-start', gap: 14, boxShadow: '0 2px 8px rgba(0,0,0,0.04)' }}>
                 <div style={{ width: 40, height: 40, borderRadius: 12, background: 'linear-gradient(135deg,#2563eb,#0891b2)', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
                   <Zap size={17} color="white" />
@@ -1003,14 +1085,11 @@ function PricingModal({ onClose }: { onClose: () => void }) {
                   </div>
                 </div>
               </div>
-
-              {/* Top-up packs */}
               <div>
                 <div style={{ fontSize: 10.5, fontWeight: 700, color: T.mutedLight, textTransform: 'uppercase', letterSpacing: '0.1em', marginBottom: 10, fontFamily: "'Manrope', sans-serif" }}>Top-up Scan Credit Packs</div>
                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 12 }}>
                   {creditPacks.map(pack => (
-                    <motion.div key={pack.label} whileHover={{ y: -3 }}
-                      transition={{ type: 'spring', stiffness: 420, damping: 28 }}
+                    <motion.div key={pack.label} whileHover={{ y: -3 }} transition={{ type: 'spring', stiffness: 420, damping: 28 }}
                       style={{ background: 'white', border: `1.5px solid ${pack.best ? pack.color + '55' : T.border}`, borderRadius: 16, overflow: 'hidden', position: 'relative', boxShadow: pack.best ? `0 6px 24px ${pack.color}18` : '0 2px 6px rgba(0,0,0,0.04)', display: 'flex', flexDirection: 'column' }}>
                       <div style={{ height: 3, background: pack.color, flexShrink: 0 }} />
                       {(pack.popular || pack.best) && (
@@ -1026,18 +1105,13 @@ function PricingModal({ onClose }: { onClose: () => void }) {
                         </div>
                         <div style={{ fontSize: 13, fontWeight: 700, color: T.text, fontFamily: "'Manrope', sans-serif", marginBottom: 2 }}>{pack.credits.toLocaleString()} scan credits</div>
                         <div style={{ fontSize: 10, color: T.mutedLight, fontFamily: 'monospace', marginBottom: 14 }}>{pack.per}</div>
-                        <button className="pr-cta-btn" style={{ marginTop: 'auto', width: '100%', padding: '9px 0', borderRadius: 9, fontWeight: 600, fontSize: 12, cursor: 'pointer', border: `1.5px solid ${pack.color}`, background: 'transparent', color: pack.color, fontFamily: "'Manrope', sans-serif" }}>
-                          Buy Pack
-                        </button>
+                        <button className="pr-cta-btn" style={{ marginTop: 'auto', width: '100%', padding: '9px 0', borderRadius: 9, fontWeight: 600, fontSize: 12, cursor: 'pointer', border: `1.5px solid ${pack.color}`, background: 'transparent', color: pack.color, fontFamily: "'Manrope', sans-serif" }}>Buy Pack</button>
                       </div>
                     </motion.div>
                   ))}
                 </div>
               </div>
-
-              {/* Two-col: credit cost table + plan allowances */}
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 14 }}>
-                {/* Credit cost per scan type */}
                 <div style={{ background: 'white', border: `1px solid ${T.border}`, borderRadius: 16, overflow: 'hidden', boxShadow: '0 2px 6px rgba(0,0,0,0.04)' }}>
                   <div style={{ padding: '13px 18px', borderBottom: `1px solid ${T.border}`, background: '#f9fafb' }}>
                     <div style={{ fontSize: 12, fontWeight: 700, color: T.text, fontFamily: "'Sora', sans-serif" }}>Credits Per Scan Type</div>
@@ -1063,8 +1137,6 @@ function PricingModal({ onClose }: { onClose: () => void }) {
                     })}
                   </div>
                 </div>
-
-                {/* Monthly allowances per plan */}
                 <div style={{ background: 'white', border: `1px solid ${T.border}`, borderRadius: 16, overflow: 'hidden', boxShadow: '0 2px 6px rgba(0,0,0,0.04)' }}>
                   <div style={{ padding: '13px 18px', borderBottom: `1px solid ${T.border}`, background: '#f9fafb' }}>
                     <div style={{ fontSize: 12, fontWeight: 700, color: T.text, fontFamily: "'Sora', sans-serif" }}>Monthly Allowances by Plan</div>
@@ -1093,8 +1165,6 @@ function PricingModal({ onClose }: { onClose: () => void }) {
                   </div>
                 </div>
               </div>
-
-              {/* Expiry note */}
               <div style={{ background: '#fffbeb', border: '1px solid #fde68a', borderRadius: 12, padding: '12px 18px', display: 'flex', alignItems: 'center', gap: 10 }}>
                 <AlertTriangle size={13} color="#d97706" style={{ flexShrink: 0 }} />
                 <span style={{ fontSize: 11.5, color: '#92400e', fontFamily: "'Manrope', sans-serif", lineHeight: 1.6 }}>
@@ -1154,7 +1224,7 @@ export default function Landing() {
                   </div>
                   <div>
                     <div style={{ fontWeight: 800, fontSize: '0.95rem', color: T.text, fontFamily: "'Sora', sans-serif" }}>Documentation</div>
-                    <div style={{ fontSize: 11, color: T.mutedLight, fontFamily: 'monospace' }}>BugAudit Engine · v3.0</div>
+                    <div style={{ fontSize: 11, color: T.mutedLight, fontFamily: 'monospace' }}>BugAudit platform · v3.0</div>
                   </div>
                 </div>
                 <button onClick={() => setShowDocs(false)} style={{ width: 32, height: 32, borderRadius: 8, border: `1px solid ${T.border}`, background: 'white', display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', color: T.muted }}>
@@ -1163,11 +1233,11 @@ export default function Landing() {
               </div>
               <div style={{ overflowY: 'auto', padding: '24px 32px', flex: 1 }}>
                 {[
-                  { icon: '🚀', title: 'Quick Start', desc: 'Get BugAudit Engine running in under 5 minutes.', items: ['Sign up for a free account at bugaudit.io','Connect your GitHub, GitLab, or Bitbucket account via OAuth','Select a repository to scan from your Dashboard','Choose your engines (SonarQube, JMeter, etc.) and click "Run Scan"','View your vulnerability report in the Dashboard'] },
-                  { icon: '⚙️', title: 'Engine Configuration', desc: 'How to configure each scanning engine.', items: ['SonarQube — set quality gate thresholds and language rules in Settings → Engines → SonarQube','Apache JMeter — upload a .jmx test plan or use our visual builder to define load test parameters','OWASP ZAP — set target URL, scan policy, and authentication type (coming soon)','Trivy — select container image or filesystem scan mode and severity filters (coming soon)'] },
-                  { icon: '🔗', title: 'Integrations', desc: 'Connect BugAudit to your existing workflow.', items: ['GitHub / GitLab / Bitbucket — auto-scan on every pull request via OAuth integration','Slack — receive real-time alerts for critical findings in your chosen channel','Webhook — POST scan results to any endpoint in your CI/CD pipeline','API — use our REST API at api.bugaudit.io/v1 with your API token'] },
-                  { icon: '📊', title: 'Reading Reports', desc: 'Understanding your scan results.', items: ['Critical — requires immediate attention; potential for full system compromise','High — significant risk; patch within 24–72 hours','Medium — moderate risk; schedule fix in next sprint','Low — minor issue; address when convenient','Informational — best practice suggestions with no direct security impact'] },
-                  { icon: '🔐', title: 'API Reference', desc: 'Programmatic access to BugAudit Engine.', items: ['POST /v1/scan — trigger a new scan for a given repository or URL','GET /v1/scan/{id} — retrieve scan status and results by scan ID','GET /v1/engines — list all available engines and their current status','GET /v1/reports — list all reports in your workspace with filters','All requests require Authorization: Bearer <YOUR_API_TOKEN> header'] },
+                  { icon: '🚀', title: 'Workspace Quick Start', desc: 'Get the real BugAudit workflow running in a few steps.', items: ['Sign up for a free account at bugaudit.io','Connect your GitHub, GitLab, or Bitbucket account via OAuth','Select a repository to scan from your Dashboard','Choose a lane such as Code Scan, Security, JMeter, CodePulse, or SupplyLens and launch the run from the dashboard','Open the saved HTML or JSON result and continue with approval, assignment, or export'] },
+                  { icon: '⚙️', title: 'Engine Configuration', desc: 'How the current workspace lanes are configured.', items: ['Code Scan — run repo or ZIP analysis and review the saved HTML report in scan history','JMeter Performance — choose smoke, load, stress, soak, or spike profiles and review saved metrics + report output','CodePulse — submit a path, repository, ZIP, or folder and inspect health breakdowns plus risky-file ranking','SupplyLens — generate dependency stats and SBOM-ready output with ecosystem and license controls'] },
+                  { icon: '🔗', title: 'Integrations', desc: 'Connect BugAudit to your existing workflow.', items: ['Git repositories and ZIP uploads — use the source intake path that fits the lane you are running','Notifications — surface completed runs, approvals, and assignments directly in the product','Team routing — share reports with admins and assign issues to the right developer','API — use the FastAPI route families for scans, performance, Helios, CodePulse, SupplyLens, teams, and notifications'] },
+                  { icon: '📊', title: 'Reading Reports', desc: 'Understanding how result outputs differ across the workspace.', items: ['HTML reports — used by Code Scan, Security, and JMeter performance runs for embedded review','JSON payloads — used by CodePulse and SupplyLens for export-friendly downstream analysis','Credits — tracked separately across codescan, security, performance, codepulse, and supplylens buckets','Approvals — team admins can approve shared reports before wider handoff','Assignments — issues can be routed directly to developers from the shared report context'] },
+                  { icon: '🔐', title: 'API Reference', desc: 'Programmatic access to the workspace backend.', items: ['POST /scan/* — start Code Scan or Security review runs and inspect progress state','POST /performance/run — launch a JMeter-backed performance run with profile-based billing','POST /devsecops/codepulse/* and /devsecops/supplylens/* — run project-health and SBOM lanes','GET /notifications, /team, /org, and /helios — continue collaboration and follow-through','Most workspace routes are authenticated and are designed to work with the same account, team, and credit model'] },
                 ].map((section, i) => (
                   <div key={i} style={{ marginBottom: '2rem' }}>
                     <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: '0.75rem', paddingBottom: '0.75rem', borderBottom: `1px solid ${T.border}` }}>
@@ -1184,7 +1254,7 @@ export default function Landing() {
                 ))}
               </div>
               <div style={{ borderTop: `1px solid ${T.border}`, padding: '14px 24px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexShrink: 0, background: '#f9fafb' }}>
-                <span style={{ fontSize: '0.8rem', color: T.mutedLight, fontFamily: 'monospace' }}>api.bugaudit.io/v1 · docs v3.0</span>
+                <span style={{ fontSize: '0.8rem', color: T.mutedLight, fontFamily: 'monospace' }}>FastAPI routes · workspace docs</span>
                 <button onClick={() => setShowDocs(false)} style={{ padding: '9px 20px', borderRadius: 10, fontWeight: 600, fontSize: '0.875rem', background: '#111827', color: 'white', border: 'none', cursor: 'pointer', fontFamily: "'Manrope', sans-serif" }}>Got it</button>
               </div>
             </motion.div>
@@ -1199,7 +1269,7 @@ export default function Landing() {
             <div style={{ width: 40, height: 40, borderRadius: 10, background: 'white', border: '1.5px solid #e5e7eb', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0, padding: 3, boxShadow: '0 1px 4px rgba(0,0,0,0.07)' }}>
               <BugAuditLogo size={32} />
             </div>
-            <span style={{ fontWeight: 800, fontSize: '1.05rem', letterSpacing: '-0.02em', color: T.text, fontFamily: "'Sora', sans-serif" }}>BugAudit Engine</span>
+            <span style={{ fontWeight: 800, fontSize: '1.05rem', letterSpacing: '-0.02em', color: T.text, fontFamily: "'Sora', sans-serif" }}>BugAudit</span>
           </div>
           <div style={{ display: 'flex', gap: '2rem', alignItems: 'center' }}>
             {[{ label: 'Engines', href: '#engines' },{ label: 'Features', href: '#features' }].map(l => (
@@ -1212,8 +1282,7 @@ export default function Landing() {
               onMouseEnter={e => (e.currentTarget.style.color = T.text)} onMouseLeave={e => (e.currentTarget.style.color = T.muted)}>Pricing</button>
           </div>
           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-            <button onClick={goLogin} style={{ background: 'none', border: `1px solid ${T.border}`, borderRadius: 10, padding: '8px 16px', color: T.muted, cursor: 'pointer', fontSize: 13, fontWeight: 500, fontFamily: "'Manrope', sans-serif", transition: 'all 0.15s' }}
-              onMouseEnter={e => { e.currentTarget.style.borderColor = '#9ca3af'; e.currentTarget.style.color = T.text; }} onMouseLeave={e => { e.currentTarget.style.borderColor = T.border; e.currentTarget.style.color = T.muted; }}>Sign In</button>
+            
             <motion.button onClick={() => navigate('/dashboard')}
               whileHover={{ scale: 1.03, boxShadow: '0 4px 18px rgba(37,99,235,0.28)' }} whileTap={{ scale: 0.97 }}
               style={{ padding: '9px 18px', borderRadius: 10, fontWeight: 600, fontSize: 13, background: 'linear-gradient(135deg, #2563eb, #0891b2)', color: 'white', border: 'none', cursor: 'pointer', fontFamily: "'Manrope', sans-serif", boxShadow: '0 2px 10px rgba(37,99,235,0.22)', display: 'flex', alignItems: 'center', gap: 6 }}>
@@ -1234,24 +1303,24 @@ export default function Landing() {
               <motion.div initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.5 }}
                 style={{ display: 'inline-flex', alignItems: 'center', gap: 8, padding: '5px 14px', borderRadius: 20, border: `1px solid #bfdbfe`, background: '#eff6ff', fontSize: 12, width: 'fit-content', color: T.primary, fontWeight: 600, fontFamily: "'Manrope', sans-serif" }}>
                 <span style={{ width: 7, height: 7, borderRadius: '50%', background: '#16a34a', boxShadow: '0 0 6px #16a34a' }} />
-                Engine Core v3.0 — Live · 6 Engines · Zero Config
+                Code scan, security, performance, SBOM, AI, and team workflows in one place
               </motion.div>
               <motion.h1 initial={{ opacity: 0, y: 24 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.6, delay: 0.1 }}
                 style={{ fontSize: 'clamp(2.8rem, 4.5vw, 4.5rem)', fontWeight: 800, lineHeight: 1.05, letterSpacing: '-0.04em', margin: 0, color: T.text, fontFamily: "'Sora', sans-serif" }}>
-                The Kinetic<br />
-                <span style={{ color: T.text }}>Code Archive.</span>
+                One workspace for<br />
+                <span style={{ color: T.text }}>the full BugAudit workflow.</span>
               </motion.h1>
               <motion.p initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.6, delay: 0.2 }}
                 style={{ color: T.muted, fontSize: '1rem', lineHeight: 1.75, margin: 0, maxWidth: '32rem', fontFamily: "'Manrope', sans-serif" }}>
-                Automate your security audits with enterprise-grade scanning engines — SonarQube, Trivy, OWASP ZAP and more. Move beyond simple, one-off scanning into a unified, high-octane developer environment that catches vulnerabilities before they reach production. Built for speed, designed for scale.
+                BugAudit mirrors the actual product stack: Code Scan and Security reports, JMeter-backed performance runs, Helios AI follow-through, CodePulse project health analysis, and SupplyLens SBOM generation, all tied together with teams, notifications, approvals, assignments, and credit-aware workspaces.
               </motion.p>
               <motion.div initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.6, delay: 0.25 }}
                 style={{ display: 'flex', flexDirection: 'column', gap: '0.45rem' }}>
                 {[
-                  { icon: Zap, color: '#d97706', text: 'Scan any repo in under 60 seconds — no setup required' },
-                  { icon: GitBranch, color: '#6b7280', text: 'Auto-trigger on every pull request via GitHub, GitLab or Bitbucket' },
-                  { icon: Shield, color: '#2563eb', text: 'Detect CVEs, misconfigs, injection flaws and supply-chain risks' },
-                  { icon: BarChart2, color: '#7c3aed', text: 'Unified dashboard with trend graphs, heatmaps and fix guidance' },
+                  { icon: Zap, color: '#d97706', text: 'Launch Code Scan and Security review lanes with embedded HTML reports, progress states, and issue-level detail.' },
+                  { icon: GitBranch, color: '#6b7280', text: 'Use Beta CodePulse to inspect risky files, health breakdowns, and cached project-level metrics earlier.' },
+                  { icon: Shield, color: '#2563eb', text: 'Use SupplyLens to inspect dependencies, detect ecosystems, and generate SBOM-ready export data with license visibility.' },
+                  { icon: BarChart2, color: '#7c3aed', text: 'Assign findings to developers, review reports as a team admin, and keep credits separated across personal and team buckets.' },
                 ].map((item, i) => {
                   const ItemIcon = item.icon;
                   return (
@@ -1265,33 +1334,30 @@ export default function Landing() {
               <motion.div initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.6, delay: 0.3 }}
                 style={{ display: 'flex', gap: '0.75rem', flexWrap: 'wrap' }}>
                 <MagBtn onClick={() => setShowPricing(true)} style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '12px 24px', borderRadius: 12, fontWeight: 700, fontSize: '1rem', background: '#111827', color: 'white', boxShadow: '0 4px 20px rgba(17,24,39,0.25)' }}>
-                  <Play size={16} fill="currentColor" /> Initialize Audit
+                  <Play size={16} fill="currentColor" /> Start Audit
                 </MagBtn>
-                <MagBtn onClick={() => navigate('/dashboard')} style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '12px 24px', borderRadius: 12, fontWeight: 700, fontSize: '1rem', background: 'linear-gradient(135deg, #2563eb, #0891b2)', color: 'white', boxShadow: '0 4px 20px rgba(37,99,235,0.28)' }}>
-                  <LayoutDashboard size={16} /> Open Dashboard
-                </MagBtn>
-
+               
               </motion.div>
               <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: 0.5 }}
                 style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 10 }}>
-                <HeroStat label="vulns detected" val="124" color={T.primary} />
-                <HeroStat label="critical / high" val="!03" color="#dc2626" />
-                <HeroStat label="scan engines" val="~06" color="#16a34a" />
+                <HeroStat label="engine lanes" val="06" color={T.primary} />
+                <HeroStat label="team routing" val="live" color="#dc2626" />
+                <HeroStat label="credit buckets" val="05" color="#16a34a" />
               </motion.div>
             </div>
             <motion.div initial={{ opacity: 0, x: 30 }} animate={{ opacity: 1, x: 0 }} transition={{ duration: 0.7, delay: 0.25 }}
               style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
               <div style={{ fontSize: 12, color: T.muted, display: 'flex', alignItems: 'center', gap: 6, fontFamily: 'monospace' }}>
-                <span style={{ color: '#16a34a' }}>▶</span> live scan output · last run 2 min ago
+                <span style={{ color: '#16a34a' }}>▶</span> workspace activity · latest run saved
               </div>
               <LiveTerminal />
               <div style={{ background: 'white', border: `1px solid ${T.border}`, borderRadius: 16, padding: '20px 22px', boxShadow: '0 4px 24px rgba(0,0,0,0.09), 0 1px 4px rgba(0,0,0,0.05)' }}>
                 <div style={{ fontWeight: 700, fontSize: '0.95rem', marginBottom: '1.25rem', color: T.text, fontFamily: "'Sora', sans-serif" }}>System Status</div>
                 {[
-                  { label: 'Scan Coverage', val: '94.2%', pct: 94.2, color: '#16a34a' },
-                  { label: 'Threats Detected', val: 'Active', pct: 30, color: '#7c3aed' },
-                  { label: 'Critical Issues', val: '3 found', pct: 18, color: '#dc2626' },
-                  { label: 'Engines Online', val: '2 / 6', pct: 33, color: '#2563eb' },
+                  { label: 'Engine Coverage', val: '6 lanes', pct: 100, color: '#16a34a' },
+                  { label: 'Credit Buckets', val: '5 tracked', pct: 84, color: '#7c3aed' },
+                  { label: 'Report Outputs', val: 'HTML + JSON', pct: 76, color: '#dc2626' },
+                  { label: 'Team Workflows', val: 'approvals ready', pct: 92, color: '#2563eb' },
                 ].map(s => (
                   <div key={s.label} style={{ marginBottom: 14 }}>
                     <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12, marginBottom: 5, fontFamily: "'Manrope', sans-serif" }}>
@@ -1313,10 +1379,10 @@ export default function Landing() {
       {/* ── ENGINES ── */}
       <section id="engines" style={{ padding: '5rem 0', borderTop: `1px solid ${T.border}`, position: 'relative', zIndex: 10 }}>
         <div style={inner}>
-          <SectionHead tag="Engine Repository" title="Engine Repository" sub="Click any node to explore. Connected engines pulse together." />
+          <SectionHead tag="Engine Stack" title="The real BugAudit engine stack" sub="Explore the actual engine lanes exposed by the current backend, dashboard, and workspace flows." />
           <OrbitalCarousel />
           <div style={{ textAlign: 'center', marginTop: 12, fontSize: 12, color: T.mutedLight, fontFamily: "'Manrope', sans-serif" }}>
-            click any engine node to expand its details inline
+            Open an engine node to inspect the real workflow, wallet bucket, outputs, and best-fit use cases for this project.
           </div>
         </div>
       </section>
@@ -1327,10 +1393,10 @@ export default function Landing() {
           <motion.div initial={{ opacity: 0, y: 24 }} whileInView={{ opacity: 1, y: 0 }} viewport={{ once: true }}
             style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 16 }}>
             {[
-              { number: '2,000+', label: 'Active Engineers', Icon: Users, color: '#7c3aed' },
-              { number: '500M+', label: 'Vulnerabilities Found', Icon: Shield, color: '#2563eb' },
-              { number: '99.9%', label: 'Platform Uptime', Icon: Zap, color: '#d97706' },
-              { number: '24/7', label: 'Priority Support', Icon: Bell, color: '#16a34a' },
+              { number: '06', label: 'Workspace Engine Lanes', Icon: Users, color: '#7c3aed' },
+              { number: '05', label: 'Dedicated Credit Buckets', Icon: Shield, color: '#2563eb' },
+              { number: 'HTML', label: 'Embedded Report Surfaces', Icon: Zap, color: '#d97706' },
+              { number: 'JSON', label: 'CodePulse + SBOM Exports', Icon: Bell, color: '#16a34a' },
             ].map((metric, i) => (
               <motion.div key={i} initial={{ opacity: 0, y: 16 }} whileInView={{ opacity: 1, y: 0 }} viewport={{ once: true }} transition={{ delay: i * 0.1 }}
                 whileHover={{ y: -4, boxShadow: `0 16px 40px ${metric.color}15, 0 4px 12px rgba(0,0,0,0.06)` }}
@@ -1350,7 +1416,7 @@ export default function Landing() {
       {/* ── FEATURES ── */}
       <section id="features" style={{ padding: '5rem 0', borderTop: `1px solid ${T.border}`, position: 'relative', zIndex: 10 }}>
         <div style={inner}>
-          <SectionHead tag="Core Features" title="Built for the engineering workflow" sub="Not another SaaS dashboard. A tool that fits inside your dev loop." />
+          <SectionHead tag="Core Features" title="Built around how BugAudit actually works" sub="From ingestion to assignment, these sections mirror the current backend routes, report surfaces, and dashboard flows." />
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(5, 1fr)', gap: 16 }}>
             {FEATURES.map((f, i) => <FeatureCard key={f.title} {...f} index={i} />)}
           </div>
@@ -1360,13 +1426,13 @@ export default function Landing() {
       {/* ── TESTIMONIALS ── */}
       <section style={{ padding: '5rem 0', borderTop: `1px solid ${T.border}`, background: 'white', position: 'relative', zIndex: 10 }}>
         <div style={inner}>
-          <SectionHead tag="Social Proof" title="Trusted by security teams" sub="Join thousands of developers shipping secure code faster." />
+          <SectionHead tag="Operational Value" title="Designed for teams that need execution context, not just raw results" sub="BugAudit is strongest when reports, credits, ownership, and follow-through stay visible in one place." />
           <motion.div initial={{ opacity: 0, y: 24 }} whileInView={{ opacity: 1, y: 0 }} viewport={{ once: true }}
             style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: 20 }}>
             {[
-              { avatar: 'https://i.pravatar.cc/150?img=11', name: 'Alex Chen', role: 'Security Lead @ TechCorp', quote: 'BugAudit cut our audit time in half. The multi-engine support is a game-changer.' },
-              { avatar: 'https://i.pravatar.cc/150?img=47', name: 'Sarah Mitchell', role: 'DevOps Engineer @ StartupXYZ', quote: 'The CI/CD integration was seamless. Caught 3 critical vulnerabilities on day one.' },
-              { avatar: 'https://i.pravatar.cc/150?img=68', name: 'David Kumar', role: 'CTO @ SecureFlow', quote: 'Enterprise support is unmatched. Our team productivity has increased 40%.' },
+              { avatar: 'https://i.pravatar.cc/150?img=11', name: 'Platform Security Lead', role: 'Owns review lanes and approvals', quote: 'We can open the HTML report, approve it, and assign issues without breaking context between scan output and delivery work.' },
+              { avatar: 'https://i.pravatar.cc/150?img=47', name: 'DevSecOps Engineer', role: 'Runs recurring scans and release checks', quote: 'Performance, SBOM, and health analysis all land in the same workspace model, which makes release reviews much easier to manage.' },
+              { avatar: 'https://i.pravatar.cc/150?img=68', name: 'Engineering Manager', role: 'Tracks ownership and delivery risk', quote: 'Separate buckets for scan, performance, and supply-chain work make shared ownership clearer when multiple developers use the same workspace.' },
             ].map((testimonial, i) => (
               <motion.div key={i} initial={{ opacity: 0, scale: 0.97 }} whileInView={{ opacity: 1, scale: 1 }} viewport={{ once: true }} transition={{ delay: i * 0.1 }}
                 whileHover={{ y: -5, boxShadow: '0 16px 48px rgba(37,99,235,0.10), 0 4px 12px rgba(0,0,0,0.07)' }}
@@ -1401,10 +1467,10 @@ export default function Landing() {
               Ready to ship{' '}
               <span style={{ color: T.text }}>secure code</span>?
             </h2>
-            <p style={{ color: T.muted, margin: 0, fontFamily: "'Manrope', sans-serif" }}>2,000+ engineers run BugAudit in their CI/CD pipeline.</p>
+            <p style={{ color: T.muted, margin: 0, fontFamily: "'Manrope', sans-serif" }}>Open the dashboard, choose the right lane, run analysis from a repo, ZIP, folder, or target URL, then review, approve, assign, and export results from the same workspace.</p>
             <div style={{ background: '#111827', border: `1px solid #374151`, borderRadius: 14, padding: '18px 22px', fontFamily: 'monospace', fontSize: 13, textAlign: 'left', width: '100%' }}>
               <div style={{ color: '#6b7280', fontSize: 11, marginBottom: 10 }}># quick start</div>
-              {[['npm install', '-g @bugaudit/cli'],['bugaudit', 'init'],['bugaudit', 'scan --engine sonarqube']].map(([cmd, arg], i) => (
+              {[['upload', 'zip or connect repository'],['select', 'Code Scan / Security / JMeter / Helios / CodePulse / SupplyLens'],['review', 'open HTML report and assign findings']].map(([cmd, arg], i) => (
                 <div key={i} style={{ display: 'flex', gap: 8, marginBottom: 6 }}>
                   <span style={{ color: '#4b5563' }}>$</span>
                   <span style={{ color: '#34d399' }}>{cmd}</span>
@@ -1414,10 +1480,10 @@ export default function Landing() {
             </div>
             <div style={{ display: 'flex', gap: '1rem', alignItems: 'center', flexWrap: 'wrap', justifyContent: 'center' }}>
               <MagBtn onClick={() => setShowPricing(true)} style={{ padding: '12px 28px', borderRadius: 12, fontWeight: 700, fontSize: '1rem', background: '#111827', color: 'white', boxShadow: '0 4px 16px rgba(17,24,39,0.2)' }}>
-                Start Free Audit
+                Open Product Flow
               </MagBtn>
               <button onClick={goLogin} style={{ background: 'none', border: 'none', color: T.muted, cursor: 'pointer', fontSize: '0.9rem', fontWeight: 500, fontFamily: "'Manrope', sans-serif" }}>
-                Contact Enterprise →
+                Sign in to continue
               </button>
             </div>
           </motion.div>
@@ -1433,14 +1499,14 @@ export default function Landing() {
                 <div style={{ width: 36, height: 36, borderRadius: 10, background: 'white', border: '1.5px solid #e5e7eb', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0, padding: 2 }}>
                   <BugAuditLogo size={28} />
                 </div>
-                <span style={{ fontWeight: 800, fontSize: '1rem', color: T.text, fontFamily: "'Sora', sans-serif" }}>BugAudit</span>
+                <span style={{ fontWeight: 800, fontSize: '1rem', color: T.text, fontFamily: "'Sora', sans-serif" }}>BugAudit-Engines</span>
               </div>
-              <p style={{ color: T.muted, fontSize: '0.875rem', lineHeight: 1.7, margin: 0, fontFamily: "'Manrope', sans-serif" }}>Enterprise-grade security scanning for modern development teams. Move beyond basic scanning into a unified, high-performance audit environment.</p>
+              <p style={{ color: T.muted, fontSize: '0.875rem', lineHeight: 1.7, margin: 0, fontFamily: "'Manrope', sans-serif" }}>A unified workspace for code scanning, security review, performance testing, project health analysis, SBOM generation, team routing, and AI-assisted follow-through.</p>
             </div>
             {[
-              { title: 'Product', links: ['Features', 'Pricing', 'Security', 'Enterprise'] },
-              { title: 'Resources', links: ['Documentation', 'API Docs', 'Blog', 'Support'] },
-              { title: 'Company', links: ['About', 'Careers', 'Blog', 'Contact'] },
+              { title: 'Product', links: ['Engines', 'Features', 'Pricing', 'Dashboard'] },
+              { title: 'Resources', links: ['Documentation', 'Reports', 'Exports', 'Support'] },
+              { title: 'Workspace', links: ['Teams', 'Notifications', 'Credits', 'Contact'] },
             ].map(col => (
               <div key={col.title}>
                 <h4 style={{ fontWeight: 700, fontSize: '0.9rem', color: T.text, marginBottom: '1rem', margin: '0 0 14px', fontFamily: "'Sora', sans-serif" }}>{col.title}</h4>

@@ -5,6 +5,7 @@
 import { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { X, Zap, Check } from 'lucide-react';
+import { PLAN_MARKETING_DETAILS } from './planAccess';
 
 const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:8000';
 
@@ -12,33 +13,33 @@ const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:8000';
 const PLANS = [
   {
     id: 'starter',
-    name: 'STARTER',
+    name: PLAN_MARKETING_DETAILS.starter.headline.toUpperCase(),
     monthly: 19, annual: 15,
-    desc: 'Perfect for solo developers running targeted security audits.',
+    desc: 'For individual builders who only need code analysis and performance testing.',
     color: '#6b7280', borderColor: '#e5e7eb',
-    features: ['1 seat', '20 scans / mo', '500 scan credits / mo'],
+    features: PLAN_MARKETING_DETAILS.starter.features,
     btnLabel: 'Get Started',
     btnBg: 'white', btnColor: '#374151', btnBorder: '1.5px solid #e5e7eb',
     popular: false,
   },
   {
     id: 'pro',
-    name: 'PRO',
+    name: PLAN_MARKETING_DETAILS.pro.headline.toUpperCase(),
     monthly: 49, annual: 39,
-    desc: 'For professional developers needing full engine access and automation.',
+    desc: 'For growing workspaces that need security reviews and Helios follow-through on top of the core lanes.',
     color: '#2563eb', borderColor: '#2563eb',
-    features: ['Up to 3 seats', 'Unlimited scans', '2,000 scan credits / mo'],
+    features: PLAN_MARKETING_DETAILS.pro.features,
     btnLabel: 'Start Pro',
     btnBg: 'white', btnColor: '#2563eb', btnBorder: '1.5px solid #2563eb',
     popular: false,
   },
   {
     id: 'team',
-    name: 'TEAM',
+    name: PLAN_MARKETING_DETAILS.team.headline.toUpperCase(),
     monthly: 129, annual: 99,
-    desc: 'For engineering teams needing shared dashboards and deep scanning.',
+    desc: 'For shared workspaces that need every engine unlocked, including CodePulse, SupplyLens, and team routing.',
     color: '#2563eb', borderColor: '#2563eb',
-    features: ['Up to 15 seats', 'Unlimited scans', '10,000 scan credits / mo'],
+    features: PLAN_MARKETING_DETAILS.team.features,
     btnLabel: 'Start Team',
     btnBg: '#2563eb', btnColor: 'white', btnBorder: 'none',
     popular: true,
@@ -46,11 +47,11 @@ const PLANS = [
   },
   {
     id: 'enterprise',
-    name: 'ENTERPRISE',
+    name: PLAN_MARKETING_DETAILS.enterprise.headline.toUpperCase(),
     monthly: 399, annual: 319,
     desc: 'For large orgs needing dedicated infra, custom SLA, and volume credits.',
     color: '#7c3aed', borderColor: '#7c3aed',
-    features: ['Unlimited seats', 'Unlimited scans', 'Custom scan credits'],
+    features: PLAN_MARKETING_DETAILS.enterprise.features,
     btnLabel: 'Contact Sales',
     btnBg: 'white', btnColor: '#7c3aed', btnBorder: '1.5px solid #7c3aed',
     popular: false,

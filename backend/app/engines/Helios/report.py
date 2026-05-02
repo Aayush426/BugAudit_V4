@@ -558,6 +558,150 @@ def _json_to_dict(obj: Any) -> dict | list:
     return obj
 
 
+def _first_present(*values: Any, fallback: str = "") -> str:
+    for value in values:
+        if isinstance(value, dict):
+            nested = _first_present(*value.values(), fallback="")
+            if nested:
+                return nested
+            continue
+        if isinstance(value, (list, tuple, set)):
+            nested = _first_present(*list(value), fallback="")
+            if nested:
+                return nested
+            continue
+        if value is None:
+            continue
+        text = str(value).strip()
+        if text and text.lower() not in {"n/a", "na", "none", "null", "unknown"}:
+            return text
+    return fallback
+
+
+def _normalize_tool_name(raw: str) -> str:
+    value = str(raw or "").strip()
+    if not value:
+        return ""
+    normalized = value.lower()
+    aliases = {
+        "osv": "OSV.dev",
+        "osv.dev": "OSV.dev",
+        "sonar": "SonarQube",
+        "sonarqube": "SonarQube",
+        "code scene": "CodeScene",
+        "codescene": "CodeScene",
+        "coverage": "CodeCoverage",
+        "codecoverage": "CodeCoverage",
+        "github advisory": "GitHub Advisory",
+        "github": "GitHub Advisory",
+    }
+    return aliases.get(normalized, value)
+
+
+def _extract_vuln_tool(vuln: dict) -> str:
+    return _normalize_tool_name(_first_present(
+        vuln.get("tool"),
+        vuln.get("scanner"),
+        vuln.get("engine"),
+        vuln.get("provider"),
+        vuln.get("source"),
+        vuln.get("origin"),
+        vuln.get("vendor"),
+        vuln.get("rule_source"),
+        fallback="",
+    ))
+
+
+def _extract_vuln_id(vuln: dict) -> str:
+    identifiers = vuln.get("identifiers") if isinstance(vuln.get("identifiers"), dict) else {}
+    return _first_present(
+        vuln.get("id"),
+        vuln.get("rule_id"),
+        vuln.get("rule"),
+        vuln.get("vulnerability_id"),
+        vuln.get("finding_id"),
+        vuln.get("cve"),
+        vuln.get("ghsa"),
+        vuln.get("cwe"),
+        identifiers.get("CVE"),
+        identifiers.get("GHSA"),
+        identifiers.get("CWE"),
+        fallback="N/A",
+    )
+
+
+def _extract_vuln_file(vuln: dict) -> str:
+    location = vuln.get("location") if isinstance(vuln.get("location"), dict) else {}
+    return _first_present(
+        vuln.get("file"),
+        vuln.get("path"),
+        vuln.get("file_path"),
+        vuln.get("target_file"),
+        location.get("path"),
+        location.get("file"),
+        vuln.get("component"),
+        vuln.get("package_path"),
+        fallback="N/A",
+    )
+
+
+def _extract_vuln_desc(vuln: dict) -> str:
+    return _first_present(
+        vuln.get("description"),
+        vuln.get("message"),
+        vuln.get("title"),
+        vuln.get("summary"),
+        vuln.get("details"),
+        vuln.get("issue"),
+        fallback="N/A",
+    )
+
+
+def _extract_vuln_package(vuln: dict) -> str:
+    package = vuln.get("package") if isinstance(vuln.get("package"), dict) else {}
+    return _first_present(
+        vuln.get("package"),
+        vuln.get("package_name"),
+        vuln.get("dependency"),
+        vuln.get("module_name"),
+        vuln.get("component"),
+        vuln.get("purl"),
+        package.get("name"),
+        fallback="",
+    )
+
+
+def _extract_vuln_fixed(vuln: dict) -> str:
+    remediation = vuln.get("remediation") if isinstance(vuln.get("remediation"), dict) else {}
+    return _first_present(
+        vuln.get("fixed_version"),
+        vuln.get("fix_version"),
+        vuln.get("patched_version"),
+        vuln.get("upgrade_to"),
+        remediation.get("fixed_version"),
+        remediation.get("version"),
+        remediation.get("upgrade_to"),
+        fallback="",
+    )
+
+
+def _collect_scan_tools(config: dict, raw_input: dict) -> list[str]:
+    configured = config.get("scan_tools")
+    if isinstance(configured, list) and configured:
+        return configured
+
+    tools: list[str] = []
+    seen: set[str] = set()
+    for vuln in raw_input.get("vulnerabilities") or []:
+        if not isinstance(vuln, dict):
+            continue
+        tool = _extract_vuln_tool(vuln)
+        if tool and tool.lower() not in seen:
+            tools.append(tool)
+            seen.add(tool.lower())
+    return tools or ["SonarQube", "Semgrep", "Bandit", "Snyk", "OSV.dev", "CodeScene"]
+
+
 # ─── Section Builders ─────────────────────────────────────────────────────────
 
 def _build_tools_grid(tools: list[str]) -> str:
@@ -969,13 +1113,13 @@ def _build_vuln_raw_section(raw_input: dict) -> str:
 
     rows = ""
     for v in vulns:
-        vid   = _escape(v.get("id", "N/A"))
-        tool  = _escape(v.get("tool", "N/A"))
-        file_ = _escape(v.get("file", "N/A"))
+        vid   = _escape(_extract_vuln_id(v))
+        tool  = _escape(_extract_vuln_tool(v) or "N/A")
+        file_ = _escape(_extract_vuln_file(v))
         sev   = v.get("severity", "info").lower()
-        desc  = _escape(v.get("description", "N/A"))
-        pkg   = _escape(v.get("package", ""))
-        fixed = _escape(v.get("fixed_version", ""))
+        desc  = _escape(_extract_vuln_desc(v))
+        pkg   = _escape(_extract_vuln_package(v))
+        fixed = _escape(_extract_vuln_fixed(v))
         rows += f"""<tr>
           <td style="font-family:var(--mono);font-size:10px;color:var(--blue);font-weight:700;">{vid}</td>
           <td><span class="badge badge-info" style="font-size:7.5px;">{tool}</span></td>
@@ -1135,7 +1279,7 @@ def generate_helios_report(
     audit_id   = config.get("audit_id", run_id)
     triggered  = config.get("triggered_by", "Manual")
     model      = config.get("model", "codellama:13b")
-    scan_tools = config.get("scan_tools", ["SonarQube", "Semgrep", "Bandit", "Snyk", "OSV.dev", "CodeScene"])
+    scan_tools = _collect_scan_tools(config, raw_input)
 
     # ── Derived values ────────────────────────────────────────────────────
     risk_level, risk_cls = _risk_level(risk_score)

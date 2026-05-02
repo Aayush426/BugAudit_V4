@@ -1,3 +1,4 @@
+import asyncio
 import uuid
 import os
 import shutil
@@ -18,17 +19,60 @@ from app.database import get_db
 from app.security import get_current_user
 from app.engines.sonarqube.report_builder import _report_path
 from app.engines.security.service import _report_path as _security_report_path
+from app.plan_access import build_team_credit_error, require_tool_access
 from app.services.notifications import create_notification
-from app.team_utils import compute_member_usage, get_team_for_user, get_user_teams, normalize_member_allocation
+from app.team_utils import (
+    compute_member_usage,
+    compute_team_usage_map,
+    get_active_plan_snapshot,
+    get_team_credit_pool,
+    get_team_for_user,
+    get_user_teams,
+    normalize_member_allocation,
+)
 
 # ✅ Pipeline (CORE ENGINE)
 from app.pipeline.scan_pipeline import run_pipeline_scan
 
 # ✅ Utils
 from app.utils.github_clone import clone_github_repo, cleanup_repo
-from app.ingestion.zip_handler import extract_zip
+from app.ingestion.zip_handler import extract_staged_zip, stage_uploaded_zip
 
 router = APIRouter()
+
+ACTIVE_SCAN_STATES = {
+    "queued",
+    "initializing",
+    "cloning",
+    "ingesting",
+    "scanning",
+    "analyzing",
+    "generating_results",
+    "running",
+}
+
+SCAN_PROGRESS = {
+    "queued": 6,
+    "initializing": 14,
+    "cloning": 22,
+    "ingesting": 30,
+    "scanning": 58,
+    "analyzing": 78,
+    "generating_results": 92,
+    "completed": 100,
+}
+
+SCAN_STAGE_LABELS = {
+    "queued": "Queued for processing",
+    "initializing": "Preparing scan workspace",
+    "cloning": "Cloning repository contents",
+    "ingesting": "Extracting uploaded archive",
+    "scanning": "Running the core scan pipeline",
+    "analyzing": "Normalizing findings and summaries",
+    "generating_results": "Generating the final report",
+    "completed": "Scan completed",
+    "failed": "Scan needs attention",
+}
 
 
 # ─────────────────────────────────────────────
@@ -70,6 +114,86 @@ def get_scan_credit_balance(user: dict, engine: str) -> int:
     return allocations.get(get_scan_bucket(engine), 0)
 
 
+async def set_scan_state(
+    db,
+    run_id: str,
+    status: str,
+    *,
+    detail: str | None = None,
+    progress: int | None = None,
+    extra: dict | None = None,
+):
+    normalized_status = str(status or "running").lower()
+    update_fields = {
+        "status": normalized_status,
+        "progress_stage": normalized_status,
+        "progress_label": SCAN_STAGE_LABELS.get(normalized_status, normalized_status.replace("_", " ").title()),
+        "progress_percent": progress if progress is not None else SCAN_PROGRESS.get(normalized_status, 0),
+        "updated_at": datetime.utcnow().isoformat(),
+    }
+    if detail is not None:
+        update_fields["progress_detail"] = detail
+    if extra:
+        update_fields.update(extra)
+    await db.scans.update_one({"run_id": run_id}, {"$set": update_fields})
+
+
+def sanitize_scan_error(error: Exception) -> str:
+    message = str(error or "").strip()
+    lowered = message.lower()
+    if "invalid zip" in lowered:
+        return "We could not read that archive. Re-export it as a ZIP and try again."
+    if "zip file is empty" in lowered:
+        return "The uploaded archive did not contain project files. Try a ZIP that includes the repository contents."
+    if "not enough" in lowered and "credits" in lowered:
+        return message
+    if "scan failed" in lowered:
+        return "The scan could not be completed. The credits for this run were returned automatically."
+    return message or "The scan could not be completed. The credits for this run were returned automatically."
+
+
+def build_scan_document(
+    *,
+    run_id: str,
+    current_user,
+    charged_user,
+    engine: str,
+    scan_type: str,
+    display_name: str,
+    credit_bucket: str,
+    credit_source: str,
+    cost: int,
+    team,
+    source_fields: dict | None = None,
+):
+    now = datetime.utcnow().isoformat()
+    document = {
+        "run_id": run_id,
+        "user_id": str(current_user["_id"]),
+        "charged_user_id": str(charged_user["_id"]),
+        "engine": engine,
+        "type": scan_type,
+        "display_name": display_name,
+        "status": "queued",
+        "credits_used": cost,
+        "credit_bucket": credit_bucket,
+        "credit_source": credit_source,
+        "started_at": now,
+        "updated_at": now,
+        "progress_stage": "queued",
+        "progress_label": SCAN_STAGE_LABELS["queued"],
+        "progress_percent": SCAN_PROGRESS["queued"],
+        "progress_detail": "Your scan is in line and will start automatically.",
+        "team_id": str(team["_id"]) if team else None,
+        "team_admin_user_id": str(team.get("admin_user_id")) if team else None,
+        "shared_with_admin": bool(team and str(team.get("admin_user_id")) == str(current_user["_id"])),
+        "approval_status": "approved" if team and str(team.get("admin_user_id")) == str(current_user["_id"]) else "not_requested",
+    }
+    if source_fields:
+        document.update(source_fields)
+    return document
+
+
 async def resolve_scan_billing(
     db,
     current_user: dict,
@@ -95,13 +219,49 @@ async def resolve_scan_billing(
             usage = await compute_member_usage(db, team_id, user_id)
             remaining = max(allocation.get(credit_bucket, 0) - usage.get(credit_bucket, 0), 0)
             if remaining < cost:
-                raise HTTPException(403, f"Not enough team {credit_bucket} credits allocated (Remaining: {remaining}, Required: {cost})")
+                raise HTTPException(
+                    403,
+                    build_team_credit_error(
+                        engine,
+                        team_id=team_id,
+                        team_name=team.get("name"),
+                        team_role="member",
+                        remaining=remaining,
+                        required=cost,
+                    ),
+                )
 
             admin_user = await db.users.find_one({"_id": ObjectId(admin_user_id)})
             if not admin_user:
                 raise HTTPException(404, "Team admin not found")
             if get_bucket_balance(admin_user, credit_bucket) < cost:
-                raise HTTPException(403, f"Not enough team {credit_bucket} credits in the admin wallet")
+                raise HTTPException(
+                    403,
+                    build_team_credit_error(
+                        engine,
+                        team_id=team_id,
+                        team_name=team.get("name"),
+                        team_role="member",
+                        remaining=remaining,
+                        required=cost,
+                        reason="team_budget_required",
+                    ),
+                )
+
+            admin_teams = await db.teams.find({"admin_user_id": admin_user_id}).to_list(length=200)
+            team_pool = get_team_credit_pool(team, admin_user, admin_teams)
+            if team_pool.get(credit_bucket, 0) < cost:
+                raise HTTPException(
+                    403,
+                    build_team_credit_error(
+                        engine,
+                        team_id=team_id,
+                        team_name=team.get("name"),
+                        team_role="member",
+                        remaining=remaining,
+                        required=cost,
+                    ),
+                )
 
             return {
                 "team": team,
@@ -111,8 +271,30 @@ async def resolve_scan_billing(
             }
 
         available_admin_credits = get_bucket_balance(current_user, credit_bucket)
-        if available_admin_credits < cost:
-            raise HTTPException(403, f"Not enough team {credit_bucket} credits in the admin wallet")
+        admin_teams = await db.teams.find({"admin_user_id": user_id}).to_list(length=200)
+        team_pool = get_team_credit_pool(team, current_user, admin_teams)
+        usage_map = await compute_team_usage_map(db, team_id, [user_id])
+        admin_usage = usage_map.get(user_id, {})
+        allocated_totals = 0
+        for member_id, member_allocation in (team.get("member_allocations") or {}).items():
+            if str(member_id) == user_id:
+                continue
+            allocated_totals += normalize_member_allocation(member_allocation).get(credit_bucket, 0)
+
+        available_team_credits = max(team_pool.get(credit_bucket, 0) - allocated_totals - max(int(admin_usage.get(credit_bucket) or 0), 0), 0)
+        if available_admin_credits < cost or available_team_credits < cost:
+            raise HTTPException(
+                403,
+                build_team_credit_error(
+                    engine,
+                    team_id=team_id,
+                    team_name=team.get("name"),
+                    team_role="admin",
+                    remaining=min(available_admin_credits, available_team_credits),
+                    required=cost,
+                    reason="team_budget_required",
+                ),
+            )
 
         return {
             "team": team,
@@ -136,6 +318,10 @@ async def resolve_scan_billing(
 async def get_accessible_scan(db, run_id: str, current_user: dict):
     user_id = str(current_user["_id"])
     scan = await db.scans.find_one({"run_id": run_id, "user_id": user_id})
+    if scan:
+        return scan
+
+    scan = await db.scans.find_one({"run_id": run_id, "issue_assignments": {"$elemMatch": {"developer_id": user_id}}})
     if scan:
         return scan
 
@@ -179,6 +365,10 @@ async def scan_github(body: GithubScanRequest, current_user=Depends(get_current_
     if not user:
         raise HTTPException(404, "User not found")
 
+    plan_snapshot = await get_active_plan_snapshot(db, str(user["_id"]))
+    if str(body.credit_source or "").lower() != "team":
+        require_tool_access(plan_snapshot.get("active_plan"), engine)
+
     cost = calculate_credits("github", engine=engine)
     billing = await resolve_scan_billing(
         db,
@@ -207,128 +397,136 @@ async def scan_github(body: GithubScanRequest, current_user=Depends(get_current_
 
     run_id = new_run_id()
 
-    await db.scans.insert_one({
-        "run_id": run_id,
-        "user_id": str(current_user["_id"]),
-        "charged_user_id": str(charged_user["_id"]),
-        "engine": engine,
-        "type": "github",
-        "repo_url": body.repo_url,
-        "display_name": display_name,
-        "source_label": body.repo_url,
-        "status": "running",
-        "credits_used": cost,
-        "credit_bucket": credit_bucket,
-        "credit_source": credit_source,
-        "started_at": datetime.utcnow().isoformat(),
-        "team_id": str(team["_id"]) if team else None,
-        "team_admin_user_id": str(team.get("admin_user_id")) if team else None,
-        "shared_with_admin": bool(team and str(team.get("admin_user_id")) == str(current_user["_id"])),
-        "approval_status": "approved" if team and str(team.get("admin_user_id")) == str(current_user["_id"]) else "not_requested",
-    })
+    await db.scans.insert_one(build_scan_document(
+        run_id=run_id,
+        current_user=current_user,
+        charged_user=charged_user,
+        engine=engine,
+        scan_type="github",
+        display_name=display_name,
+        credit_bucket=credit_bucket,
+        credit_source=credit_source,
+        cost=cost,
+        team=team,
+        source_fields={
+            "repo_url": body.repo_url,
+            "source_label": body.repo_url,
+        },
+    ))
 
-    project_path = clone_github_repo(body.repo_url)
-
-    try:
-        result = run_pipeline_scan(
-            project_path,
-            user_id=str(current_user["_id"]),
-            run_id=run_id,
-            engine=engine,
-        )
-        result_status = (result.get("status") or "completed").lower()
-        update_fields = {
-            "status": result_status,
-            "result": result,
-            "finished_at": datetime.utcnow().isoformat()
-        }
-        if result.get("error"):
-            update_fields["error"] = result.get("error")
-
-        await db.scans.update_one(
-            {"run_id": run_id},
-            {"$set": update_fields}
-        )
-
-        if result_status in {"failed", "error"}:
-            await db.users.update_one(
-                {"_id": charged_user["_id"]},
-                apply_credit_delta(charged_user, cost, bucket=credit_bucket)
+    async def process_github_scan():
+        background_db = get_db()
+        project_path = None
+        try:
+            await set_scan_state(background_db, run_id, "initializing", detail="Validating the repository source and reserving workspace.")
+            project_path = await asyncio.to_thread(clone_github_repo, body.repo_url)
+            await set_scan_state(background_db, run_id, "cloning", detail="Repository cloned. Preparing the full audit pipeline.")
+            await set_scan_state(background_db, run_id, "scanning", detail="Running scanner passes across the repository.")
+            result = await asyncio.to_thread(
+                run_pipeline_scan,
+                project_path,
+                str(current_user["_id"]),
+                run_id,
+                engine,
             )
+            await set_scan_state(background_db, run_id, "analyzing", detail="Normalizing findings and building the report summary.")
+            result_status = (result.get("status") or "completed").lower()
+            update_fields = {
+                "result": result,
+                "finished_at": datetime.utcnow().isoformat(),
+                "updated_at": datetime.utcnow().isoformat(),
+            }
+            if result.get("error"):
+                update_fields["error"] = sanitize_scan_error(Exception(result.get("error")))
+
+            if result_status in {"failed", "error"}:
+                await background_db.users.update_one(
+                    {"_id": charged_user["_id"]},
+                    apply_credit_delta(charged_user, cost, bucket=credit_bucket)
+                )
+                await set_scan_state(
+                    background_db,
+                    run_id,
+                    "failed",
+                    detail=update_fields.get("error") or "The scan could not be completed. Your credits were returned automatically.",
+                    progress=100,
+                    extra=update_fields,
+                )
+                recipients = [str(current_user["_id"])]
+                if team and str(team.get("admin_user_id") or "") != str(current_user["_id"]):
+                    recipients.append(str(team.get("admin_user_id") or ""))
+                await create_notification(
+                    background_db,
+                    recipients,
+                    "scan_failed",
+                    "Scan failed",
+                    f"{display_name} could not be processed. Refunded {cost} {credit_bucket} credits.",
+                    level="warning",
+                    action={"type": "open_scan", "run_id": run_id, "team_id": str(team['_id']) if team else None},
+                    meta={"run_id": run_id, "team_id": str(team["_id"]) if team else None},
+                )
+                return
+
+            await set_scan_state(
+                background_db,
+                run_id,
+                "generating_results",
+                detail="Final report is being attached to the run.",
+                extra=update_fields,
+            )
+            await set_scan_state(background_db, run_id, "completed", detail="Scan completed successfully.")
             recipients = [str(current_user["_id"])]
             if team and str(team.get("admin_user_id") or "") != str(current_user["_id"]):
                 recipients.append(str(team.get("admin_user_id") or ""))
             await create_notification(
-                db,
+                background_db,
                 recipients,
+                "scan_completed",
+                "Scan completed",
+                f"{display_name} finished successfully using {cost} {credit_bucket} credits from the {credit_source} wallet.",
+                level="success",
+                action={"type": "open_scan", "run_id": run_id, "team_id": str(team['_id']) if team else None},
+                meta={"run_id": run_id, "team_id": str(team["_id"]) if team else None},
+            )
+        except Exception as error:
+            await background_db.users.update_one(
+                {"_id": charged_user["_id"]},
+                apply_credit_delta(charged_user, cost, bucket=credit_bucket)
+            )
+            await set_scan_state(
+                background_db,
+                run_id,
+                "failed",
+                detail=sanitize_scan_error(error),
+                progress=100,
+                extra={
+                    "error": sanitize_scan_error(error),
+                    "finished_at": datetime.utcnow().isoformat(),
+                },
+            )
+            await create_notification(
+                background_db,
+                [str(current_user["_id"])],
                 "scan_failed",
                 "Scan failed",
-                f"{display_name} could not be processed. Refunded {cost} {credit_bucket} credits.",
+                f"{display_name} could not be completed. Refunded {cost} {credit_bucket} credits.",
                 level="warning",
                 action={"type": "open_scan", "run_id": run_id, "team_id": str(team['_id']) if team else None},
                 meta={"run_id": run_id, "team_id": str(team["_id"]) if team else None},
             )
-            return {
-                "run_id": run_id,
-                "engine": engine,
-                "display_name": display_name,
-                "status": result_status,
-                "credits_used": cost,
-                "error": result.get("error") or "Scan failed",
-            }
+        finally:
+            if project_path:
+                cleanup_repo(project_path)
 
-        recipients = [str(current_user["_id"])]
-        if team and str(team.get("admin_user_id") or "") != str(current_user["_id"]):
-            recipients.append(str(team.get("admin_user_id") or ""))
-        await create_notification(
-            db,
-            recipients,
-            "scan_completed",
-            "Scan completed",
-            f"{display_name} finished successfully using {cost} {credit_bucket} credits from the {credit_source} wallet.",
-            level="success",
-            action={"type": "open_scan", "run_id": run_id, "team_id": str(team['_id']) if team else None},
-            meta={"run_id": run_id, "team_id": str(team["_id"]) if team else None},
-        )
-        return {
-            "run_id": run_id,
-            "engine": engine,
-            "display_name": display_name,
-            "status": result_status,
-            "credits_used": cost
-        }
+    asyncio.create_task(process_github_scan())
 
-    except Exception as e:
-        # Refund
-        await db.users.update_one(
-            {"_id": charged_user["_id"]},
-            apply_credit_delta(charged_user, cost, bucket=credit_bucket)
-        )
-
-        await db.scans.update_one(
-            {"run_id": run_id},
-            {"$set": {
-                "status": "failed",
-                "error": str(e),
-                "finished_at": datetime.utcnow().isoformat()
-            }}
-        )
-
-        await create_notification(
-            db,
-            [str(current_user["_id"])],
-            "scan_failed",
-            "Scan failed",
-            f"{display_name} could not be completed. Refunded {cost} {credit_bucket} credits.",
-            level="warning",
-            action={"type": "open_scan", "run_id": run_id, "team_id": str(team['_id']) if team else None},
-            meta={"run_id": run_id, "team_id": str(team["_id"]) if team else None},
-        )
-
-        raise HTTPException(500, "Scan failed")
-
-    finally:
-        cleanup_repo(project_path)
+    return {
+        "run_id": run_id,
+        "engine": engine,
+        "display_name": display_name,
+        "status": "queued",
+        "credits_used": cost,
+    }
 
 
 # ─────────────────────────────────────────────
@@ -350,15 +548,12 @@ async def scan_zip(
     if not user:
         raise HTTPException(404, "User not found")
 
-    project_path = extract_zip(file)
+    plan_snapshot = await get_active_plan_snapshot(db, str(user["_id"]))
+    if str(credit_source or "").lower() != "team":
+        require_tool_access(plan_snapshot.get("active_plan"), normalized_engine)
 
-    # Calculate size
-    total_size = 0
-    for root, _, files in os.walk(project_path):
-        for f in files:
-            total_size += os.path.getsize(os.path.join(root, f))
-
-    size_mb = total_size / (1024 * 1024)
+    staged_upload = await asyncio.to_thread(stage_uploaded_zip, file)
+    size_mb = round((staged_upload["uploaded_bytes"] or 0) / (1024 * 1024), 2)
     cost = calculate_credits("zip", size_mb, engine=normalized_engine)
     try:
         billing = await resolve_scan_billing(
@@ -370,7 +565,7 @@ async def scan_zip(
             team_id=team_id,
         )
     except HTTPException:
-        shutil.rmtree(project_path)
+        shutil.rmtree(staged_upload["project_path"], ignore_errors=True)
         raise
 
     credit_bucket = billing["credit_bucket"]
@@ -392,125 +587,151 @@ async def scan_zip(
 
     run_id = new_run_id()
 
-    await db.scans.insert_one({
-        "run_id": run_id,
-        "user_id": str(current_user["_id"]),
-        "charged_user_id": str(charged_user["_id"]),
-        "engine": normalized_engine,
-        "type": "zip",
-        "file_name": file.filename,
-        "display_name": file.filename,
-        "status": "running",
-        "credits_used": cost,
-        "credit_bucket": credit_bucket,
-        "credit_source": credit_source,
-        "file_size_mb": round(size_mb, 2),
-        "started_at": datetime.utcnow().isoformat(),
-        "team_id": str(team["_id"]) if team else None,
-        "team_admin_user_id": str(team.get("admin_user_id")) if team else None,
-        "shared_with_admin": bool(team and str(team.get("admin_user_id")) == str(current_user["_id"])),
-        "approval_status": "approved" if team and str(team.get("admin_user_id")) == str(current_user["_id"]) else "not_requested",
-    })
+    await db.scans.insert_one(build_scan_document(
+        run_id=run_id,
+        current_user=current_user,
+        charged_user=charged_user,
+        engine=normalized_engine,
+        scan_type="zip",
+        display_name=file.filename,
+        credit_bucket=credit_bucket,
+        credit_source=credit_source,
+        cost=cost,
+        team=team,
+        source_fields={
+            "file_name": file.filename,
+            "file_size_mb": size_mb,
+            "uploaded_size_mb": size_mb,
+        },
+    ))
 
-    try:
-        result = run_pipeline_scan(
-            project_path,
-            user_id=str(current_user["_id"]),
-            run_id=run_id,
-            engine=normalized_engine,
-        )
-        result_status = (result.get("status") or "completed").lower()
-        update_fields = {
-            "status": result_status,
-            "result": result,
-            "finished_at": datetime.utcnow().isoformat()
-        }
-        if result.get("error"):
-            update_fields["error"] = result.get("error")
-
-        await db.scans.update_one(
-            {"run_id": run_id},
-            {"$set": update_fields}
-        )
-
-        if result_status in {"failed", "error"}:
-            await db.users.update_one(
-                {"_id": charged_user["_id"]},
-                apply_credit_delta(charged_user, cost, bucket=credit_bucket)
+    async def process_zip_scan():
+        background_db = get_db()
+        staging_path = staged_upload["project_path"]
+        try:
+            await set_scan_state(background_db, run_id, "initializing", detail="Upload received. Preparing the archive for extraction.")
+            extraction = await asyncio.to_thread(
+                extract_staged_zip,
+                staged_upload["project_path"],
+                staged_upload["archive_path"],
             )
+            extracted_size_mb = round((extraction.get("extracted_bytes") or 0) / (1024 * 1024), 2)
+            await set_scan_state(
+                background_db,
+                run_id,
+                "ingesting",
+                detail="Archive extracted successfully. Starting the audit pipeline.",
+                extra={
+                    "file_size_mb": extracted_size_mb or size_mb,
+                    "uploaded_size_mb": size_mb,
+                    "extracted_files": extraction.get("extracted_files"),
+                    "extracted_size_mb": extracted_size_mb,
+                },
+            )
+            result = await asyncio.to_thread(
+                run_pipeline_scan,
+                extraction["project_path"],
+                str(current_user["_id"]),
+                run_id,
+                normalized_engine,
+            )
+            await set_scan_state(background_db, run_id, "analyzing", detail="Normalizing findings and building the report summary.")
+            result_status = (result.get("status") or "completed").lower()
+            update_fields = {
+                "result": result,
+                "finished_at": datetime.utcnow().isoformat(),
+                "updated_at": datetime.utcnow().isoformat(),
+            }
+            if result.get("error"):
+                update_fields["error"] = sanitize_scan_error(Exception(result.get("error")))
+
+            if result_status in {"failed", "error"}:
+                await background_db.users.update_one(
+                    {"_id": charged_user["_id"]},
+                    apply_credit_delta(charged_user, cost, bucket=credit_bucket)
+                )
+                await set_scan_state(
+                    background_db,
+                    run_id,
+                    "failed",
+                    detail=update_fields.get("error") or "The scan could not be completed. Your credits were returned automatically.",
+                    progress=100,
+                    extra=update_fields,
+                )
+                recipients = [str(current_user["_id"])]
+                if team and str(team.get("admin_user_id") or "") != str(current_user["_id"]):
+                    recipients.append(str(team.get("admin_user_id") or ""))
+                await create_notification(
+                    background_db,
+                    recipients,
+                    "scan_failed",
+                    "Scan failed",
+                    f"{file.filename} could not be processed. Refunded {cost} {credit_bucket} credits.",
+                    level="warning",
+                    action={"type": "open_scan", "run_id": run_id, "team_id": str(team['_id']) if team else None},
+                    meta={"run_id": run_id, "team_id": str(team["_id"]) if team else None},
+                )
+                return
+
+            await set_scan_state(
+                background_db,
+                run_id,
+                "generating_results",
+                detail="Final report is being attached to the run.",
+                extra=update_fields,
+            )
+            await set_scan_state(background_db, run_id, "completed", detail="Scan completed successfully.")
             recipients = [str(current_user["_id"])]
             if team and str(team.get("admin_user_id") or "") != str(current_user["_id"]):
                 recipients.append(str(team.get("admin_user_id") or ""))
             await create_notification(
-                db,
+                background_db,
                 recipients,
+                "scan_completed",
+                "Scan completed",
+                f"{file.filename} finished successfully using {cost} {credit_bucket} credits from the {credit_source} wallet.",
+                level="success",
+                action={"type": "open_scan", "run_id": run_id, "team_id": str(team['_id']) if team else None},
+                meta={"run_id": run_id, "team_id": str(team["_id"]) if team else None},
+            )
+        except Exception as error:
+            await background_db.users.update_one(
+                {"_id": charged_user["_id"]},
+                apply_credit_delta(charged_user, cost, bucket=credit_bucket)
+            )
+            await set_scan_state(
+                background_db,
+                run_id,
+                "failed",
+                detail=sanitize_scan_error(error),
+                progress=100,
+                extra={
+                    "error": sanitize_scan_error(error),
+                    "finished_at": datetime.utcnow().isoformat(),
+                },
+            )
+            await create_notification(
+                background_db,
+                [str(current_user["_id"])],
                 "scan_failed",
                 "Scan failed",
-                f"{file.filename} could not be processed. Refunded {cost} {credit_bucket} credits.",
+                f"{file.filename} could not be completed. Refunded {cost} {credit_bucket} credits.",
                 level="warning",
                 action={"type": "open_scan", "run_id": run_id, "team_id": str(team['_id']) if team else None},
                 meta={"run_id": run_id, "team_id": str(team["_id"]) if team else None},
             )
-            return {
-                "run_id": run_id,
-                "engine": normalized_engine,
-                "display_name": file.filename,
-                "status": result_status,
-                "credits_used": cost,
-                "error": result.get("error") or "Scan failed",
-            }
+        finally:
+            shutil.rmtree(staging_path, ignore_errors=True)
 
-        recipients = [str(current_user["_id"])]
-        if team and str(team.get("admin_user_id") or "") != str(current_user["_id"]):
-            recipients.append(str(team.get("admin_user_id") or ""))
-        await create_notification(
-            db,
-            recipients,
-            "scan_completed",
-            "Scan completed",
-            f"{file.filename} finished successfully using {cost} {credit_bucket} credits from the {credit_source} wallet.",
-            level="success",
-            action={"type": "open_scan", "run_id": run_id, "team_id": str(team['_id']) if team else None},
-            meta={"run_id": run_id, "team_id": str(team["_id"]) if team else None},
-        )
-        return {
-            "run_id": run_id,
-            "engine": normalized_engine,
-            "display_name": file.filename,
-            "status": result_status,
-            "credits_used": cost
-        }
+    asyncio.create_task(process_zip_scan())
 
-    except Exception as e:
-        await db.users.update_one(
-            {"_id": charged_user["_id"]},
-            apply_credit_delta(charged_user, cost, bucket=credit_bucket)
-        )
-
-        await db.scans.update_one(
-            {"run_id": run_id},
-            {"$set": {
-                "status": "failed",
-                "error": str(e),
-                "finished_at": datetime.utcnow().isoformat()
-            }}
-        )
-
-        await create_notification(
-            db,
-            [str(current_user["_id"])],
-            "scan_failed",
-            "Scan failed",
-            f"{file.filename} could not be completed. Refunded {cost} {credit_bucket} credits.",
-            level="warning",
-            action={"type": "open_scan", "run_id": run_id, "team_id": str(team['_id']) if team else None},
-            meta={"run_id": run_id, "team_id": str(team["_id"]) if team else None},
-        )
-
-        raise HTTPException(500, "Scan failed")
-
-    finally:
-        shutil.rmtree(project_path)
+    return {
+        "run_id": run_id,
+        "engine": normalized_engine,
+        "display_name": file.filename,
+        "status": "queued",
+        "credits_used": cost,
+    }
 
 
 # ─────────────────────────────────────────────
@@ -524,7 +745,13 @@ async def history(current_user=Depends(get_current_user)):
     team_ids = [str(team["_id"]) for team in user_teams]
     query = {"user_id": user_id}
     if team_ids:
-        query = {"$or": [{"user_id": user_id}, {"team_id": {"$in": team_ids}}]}
+        query = {
+            "$or": [
+                {"user_id": user_id},
+                {"team_id": {"$in": team_ids}},
+                {"issue_assignments": {"$elemMatch": {"developer_id": user_id}}},
+            ]
+        }
 
     cursor = db.scans.find(query).sort("started_at", -1)
 

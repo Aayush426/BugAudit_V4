@@ -6,14 +6,7 @@ from typing import Any
 from bson import ObjectId
 
 from app.credit_utils import ALLOCATION_BUCKETS, get_bucket_balance
-
-
-PLAN_NAMES = {
-    "starter": "Starter",
-    "pro": "Pro",
-    "team": "Team",
-    "enterprise": "Enterprise",
-}
+from app.plan_access import PLAN_NAMES
 PLAN_PRIORITY = {
     "starter": 1,
     "pro": 2,
@@ -44,6 +37,10 @@ def normalize_member_allocation(raw: Any) -> dict[str, int]:
     return normalized
 
 
+def normalize_team_credit_allocation(raw: Any) -> dict[str, int]:
+    return normalize_member_allocation(raw)
+
+
 def build_member_profile(user: dict | None) -> dict[str, Any]:
     user = user or {}
     return {
@@ -61,6 +58,9 @@ def serialize_team_identity(team: dict, user_id: str, admin_name: str = "") -> d
     admin_user_id = str(team.get("admin_user_id") or "")
     is_admin = admin_user_id == str(user_id)
     pending_requests = team.get("pending_requests", []) or []
+    pending_credit_requests = [
+        request for request in (team.get("credit_requests", []) or []) if request.get("status", "pending") == "pending"
+    ]
     return {
         "id": str(team.get("_id")),
         "name": team.get("name", ""),
@@ -70,6 +70,7 @@ def serialize_team_identity(team: dict, user_id: str, admin_name: str = "") -> d
         "is_admin": is_admin,
         "member_count": len(team.get("member_ids", []) or []),
         "pending_count": len([request for request in pending_requests if request.get("status", "pending") == "pending"]),
+        "pending_credit_request_count": len(pending_credit_requests),
         "created_at": team.get("created_at"),
     }
 
@@ -254,6 +255,24 @@ def build_issue_assignment_map(raw: Any) -> dict[str, dict[str, Any]]:
     }
 
 
+def get_team_credit_pool(team: dict, admin_user: dict, sibling_admin_teams: list[dict] | None = None) -> dict[str, int]:
+    available_admin_pool = get_team_pool(admin_user)
+    raw_allocation = team.get("team_credit_allocation")
+    normalized_allocation = normalize_team_credit_allocation(raw_allocation)
+    if isinstance(raw_allocation, dict):
+        return {
+            bucket: min(normalized_allocation.get(bucket, 0), available_admin_pool.get(bucket, 0))
+            for bucket in ALLOCATION_BUCKETS
+        }
+
+    sibling_admin_teams = sibling_admin_teams or []
+    has_explicit_team_split = any(isinstance(item.get("team_credit_allocation"), dict) for item in sibling_admin_teams)
+    if has_explicit_team_split:
+        return empty_bucket_map()
+
+    return available_admin_pool
+
+
 async def build_team_wallets(db, current_user: dict) -> list[dict[str, Any]]:
     user_id = str(current_user["_id"])
     user_teams = await get_user_teams(db, current_user)
@@ -271,6 +290,10 @@ async def build_team_wallets(db, current_user: dict) -> list[dict[str, Any]]:
         async for admin_user in cursor:
             admin_users_by_id[str(admin_user["_id"])] = admin_user
 
+    admin_managed_teams: dict[str, list[dict]] = {}
+    for team in user_teams:
+        admin_managed_teams.setdefault(str(team.get("admin_user_id") or ""), []).append(team)
+
     wallets: list[dict[str, Any]] = []
     for team in user_teams:
         team_id = str(team["_id"])
@@ -280,9 +303,28 @@ async def build_team_wallets(db, current_user: dict) -> list[dict[str, Any]]:
         if not admin_user:
             continue
 
-        pool = get_team_pool(admin_user)
-        allocation = pool if is_admin else normalize_member_allocation((team.get("member_allocations") or {}).get(user_id))
-        usage = empty_bucket_map() if is_admin else await compute_member_usage(db, team_id, user_id)
+        member_ids = [str(member_id) for member_id in team.get("member_ids", []) or []]
+        usage_map = await compute_team_usage_map(db, team_id, member_ids)
+        allocation_map = team.get("member_allocations", {}) or {}
+        pool = get_team_credit_pool(team, admin_user, admin_managed_teams.get(admin_user_id))
+        allocated_totals = empty_bucket_map()
+        team_usage_totals = empty_bucket_map()
+        for member_usage in usage_map.values():
+            for bucket in ALLOCATION_BUCKETS:
+                team_usage_totals[bucket] += max(int(member_usage.get(bucket) or 0), 0)
+        for member_id in member_ids:
+            if member_id == admin_user_id:
+                continue
+            member_allocation = normalize_member_allocation(allocation_map.get(member_id))
+            for bucket in ALLOCATION_BUCKETS:
+                allocated_totals[bucket] += member_allocation[bucket]
+
+        unallocated_pool = {
+            bucket: max(pool.get(bucket, 0) - allocated_totals.get(bucket, 0), 0)
+            for bucket in ALLOCATION_BUCKETS
+        }
+        allocation = unallocated_pool if is_admin else normalize_member_allocation(allocation_map.get(user_id))
+        usage = usage_map.get(user_id, empty_bucket_map())
         remaining = {
             bucket: max(allocation.get(bucket, 0) - usage.get(bucket, 0), 0)
             for bucket in ALLOCATION_BUCKETS
@@ -294,9 +336,14 @@ async def build_team_wallets(db, current_user: dict) -> list[dict[str, Any]]:
                 "role": "admin" if is_admin else "member",
                 "admin_name": admin_user.get("name", ""),
                 "pool": pool,
+                "team_credit_allocation": normalize_team_credit_allocation(team.get("team_credit_allocation")),
+                "allocated_totals": allocated_totals,
+                "unallocated_pool": unallocated_pool,
                 "allocation": allocation,
                 "usage": usage,
                 "remaining": remaining,
+                "team_usage_totals": team_usage_totals,
+                "member_count": len(member_ids),
             }
         )
     return wallets
@@ -369,23 +416,53 @@ async def build_team_dashboard_payload(db, current_user: dict, team_id: str | No
     usage_map = await compute_team_usage_map(db, active_team_id, member_ids)
     allocation_map = active_team.get("member_allocations", {}) or {}
     admin_user = users_by_id.get(admin_user_id) or current_user
-    pool = get_team_pool(admin_user)
+    admin_managed_teams = [team for team in user_teams if str(team.get("admin_user_id") or "") == admin_user_id]
+    pool = get_team_credit_pool(active_team, admin_user, admin_managed_teams)
 
     allocated_totals = empty_bucket_map()
+    team_usage_totals = empty_bucket_map()
+    for member_usage in usage_map.values():
+        for bucket in ALLOCATION_BUCKETS:
+            team_usage_totals[bucket] += max(int(member_usage.get(bucket) or 0), 0)
+
+    assignment_loads = {
+        member_id: 0
+        for member_id in member_ids
+        if member_id != admin_user_id
+    }
+    if assignment_loads:
+        assignment_cursor = db.scans.find(
+            {
+                "team_id": active_team_id,
+                "issue_assignments": {"$elemMatch": {"developer_id": {"$in": list(assignment_loads.keys())}, "status": "assigned"}},
+            },
+            {"issue_assignments": 1},
+        )
+        async for scan in assignment_cursor:
+            for assignment in normalize_issue_assignments(scan.get("issue_assignments")):
+                developer_id = str(assignment.get("developer_id") or "")
+                if developer_id in assignment_loads and assignment.get("status") == "assigned":
+                    assignment_loads[developer_id] += 1
+
+    for member_id in member_ids:
+        if member_id == admin_user_id:
+            continue
+        member_allocation = normalize_member_allocation(allocation_map.get(member_id))
+        for bucket in ALLOCATION_BUCKETS:
+            allocated_totals[bucket] += member_allocation[bucket]
+
+    unallocated_pool = {bucket: max(pool[bucket] - allocated_totals[bucket], 0) for bucket in ALLOCATION_BUCKETS}
+
     members = []
     for member_id in member_ids:
         profile = users_by_id.get(member_id, {"_id": member_id, "name": "Unknown member", "email": ""})
-        allocation = pool if member_id == admin_user_id else normalize_member_allocation(allocation_map.get(member_id))
-        usage = empty_bucket_map() if member_id == admin_user_id else usage_map.get(member_id, empty_bucket_map())
+        allocation = unallocated_pool if member_id == admin_user_id else normalize_member_allocation(allocation_map.get(member_id))
+        usage = usage_map.get(member_id, empty_bucket_map())
         remaining = {
             bucket: max(allocation.get(bucket, 0) - usage.get(bucket, 0), 0)
             for bucket in ALLOCATION_BUCKETS
         }
         joined_at = (active_team.get("member_joined_at") or {}).get(member_id)
-
-        if member_id != admin_user_id:
-            for bucket in ALLOCATION_BUCKETS:
-                allocated_totals[bucket] += allocation[bucket]
 
         members.append(
             {
@@ -395,15 +472,21 @@ async def build_team_dashboard_payload(db, current_user: dict, team_id: str | No
                 "usage": usage,
                 "remaining": remaining,
                 "joined_at": joined_at,
+                "assignment_load": assignment_loads.get(member_id, 0),
             }
         )
 
     members.sort(key=lambda member: (0 if member["team_role"] == "admin" else 1, member["name"].lower()))
-    unallocated_pool = {bucket: max(pool[bucket] - allocated_totals[bucket], 0) for bucket in ALLOCATION_BUCKETS}
 
     reports_query = {"team_id": active_team_id}
     if not is_admin:
-        reports_query["user_id"] = user_id
+        reports_query = {
+            "team_id": active_team_id,
+            "$or": [
+                {"user_id": user_id},
+                {"issue_assignments": {"$elemMatch": {"developer_id": user_id}}},
+            ],
+        }
 
     reports_cursor = db.scans.find(reports_query).sort("started_at", -1).limit(100)
     reports = []
@@ -412,6 +495,19 @@ async def build_team_dashboard_payload(db, current_user: dict, team_id: str | No
         result = scan.get("result") or {}
         summary = result.get("summary") or result.get("issues", {}).get("summary") or {}
         issue_assignments = normalize_issue_assignments(scan.get("issue_assignments"))
+        current_user_assignment = next(
+            (assignment for assignment in issue_assignments if str(assignment.get("developer_id") or "") == user_id),
+            None,
+        )
+        ranked_members = [member for member in members if member.get("team_role") != "admin"]
+        ranked_members.sort(
+            key=lambda member: (
+                member.get("assignment_load", 0),
+                -sum(int(member.get("remaining", {}).get(bucket, 0)) for bucket in ALLOCATION_BUCKETS),
+                member.get("name", "").lower(),
+            )
+        )
+        recommended_member = ranked_members[0] if ranked_members else None
         reports.append(
             {
                 "run_id": scan.get("run_id"),
@@ -434,6 +530,11 @@ async def build_team_dashboard_payload(db, current_user: dict, team_id: str | No
                 "approval_decision_at": scan.get("approval_decision_at"),
                 "issue_assignment_count": len(issue_assignments),
                 "issue_assignments": issue_assignments[:4],
+                "assigned_to_current_user": bool(current_user_assignment),
+                "current_user_assignment": current_user_assignment,
+                "recommended_developer_id": recommended_member.get("id") if recommended_member else "",
+                "recommended_developer_name": recommended_member.get("name") if recommended_member else "",
+                "primary_action": "Open your assigned issue" if current_user_assignment else ("Review top risks" if is_admin else "Share for approval"),
                 "summary": {
                     "issues_total": summary.get("issues_total", 0),
                     "critical_issues": summary.get("critical_issues", 0),
@@ -443,6 +544,16 @@ async def build_team_dashboard_payload(db, current_user: dict, team_id: str | No
             }
         )
 
+    reports.sort(
+        key=lambda report: (
+            0 if report.get("assigned_to_current_user") else 1,
+            -int(report.get("summary", {}).get("critical_issues", 0) or 0),
+            -int(report.get("summary", {}).get("major_issues", 0) or 0),
+            str(report.get("started_at") or ""),
+        ),
+        reverse=False,
+    )
+
     current_team_wallet = next((wallet for wallet in team_wallets if wallet.get("team_id") == active_team_id), None)
 
     visible_pending_requests = []
@@ -450,6 +561,17 @@ async def build_team_dashboard_payload(db, current_user: dict, team_id: str | No
         for request in active_team.get("pending_requests", []) or []:
             if request.get("status", "pending") == "pending":
                 visible_pending_requests.append(request)
+
+    visible_credit_requests = []
+    member_credit_requests = []
+    for request in active_team.get("credit_requests", []) or []:
+        if request.get("status", "pending") != "pending":
+            continue
+        request_user_id = str(request.get("user_id") or "")
+        if is_admin:
+            visible_credit_requests.append(request)
+        if request_user_id == user_id:
+            member_credit_requests.append(request)
 
     return {
         "has_team": True,
@@ -467,11 +589,15 @@ async def build_team_dashboard_payload(db, current_user: dict, team_id: str | No
             "is_admin": is_admin,
             "member_count": len(member_ids),
             "pool": pool,
+            "team_credit_allocation": normalize_team_credit_allocation(active_team.get("team_credit_allocation")),
             "allocated_totals": allocated_totals,
             "unallocated_pool": unallocated_pool,
             "current_wallet": current_team_wallet,
+            "team_usage_totals": team_usage_totals,
             "members": members,
             "pending_requests": visible_pending_requests,
+            "credit_requests": visible_credit_requests,
+            "my_credit_requests": member_credit_requests,
             "reports": reports,
             "created_at": active_team.get("created_at"),
         },

@@ -11,9 +11,10 @@ from app.credit_utils import apply_bucket_spend, get_bucket_balance
 from app.database import get_db
 from app.engines.jmeter.engine import JMeterEngine
 from app.engines.jmeter.models import PerformanceTestConfig
+from app.plan_access import build_team_credit_error, require_tool_access
 from app.security import get_current_user
 from app.services.notifications import create_notification
-from app.team_utils import compute_member_usage, get_team_for_user, get_user_teams, normalize_member_allocation
+from app.team_utils import compute_member_usage, get_active_plan_snapshot, get_team_for_user, get_user_teams, normalize_member_allocation
 
 router = APIRouter()
 engine = JMeterEngine()
@@ -108,7 +109,14 @@ async def resolve_performance_billing(db, current_user: dict, credits_required: 
             if remaining < credits_required:
                 raise HTTPException(
                     403,
-                    f"Not enough team performance credits allocated (Remaining: {remaining}, Required: {credits_required})",
+                    build_team_credit_error(
+                        "performance",
+                        team_id=team_id,
+                        team_name=team.get("name"),
+                        team_role="member",
+                        remaining=remaining,
+                        required=credits_required,
+                    ),
                 )
 
             admin_user = await db.users.find_one({"_id": ObjectId(admin_user_id)})
@@ -116,7 +124,18 @@ async def resolve_performance_billing(db, current_user: dict, credits_required: 
                 raise HTTPException(404, "Team admin not found")
             available = get_bucket_balance(admin_user, "performance")
             if available < credits_required:
-                raise HTTPException(403, "Not enough team performance credits in the admin wallet")
+                raise HTTPException(
+                    403,
+                    build_team_credit_error(
+                        "performance",
+                        team_id=team_id,
+                        team_name=team.get("name"),
+                        team_role="member",
+                        remaining=remaining,
+                        required=credits_required,
+                        reason="team_budget_required",
+                    ),
+                )
 
             return {"team": team, "charged_user": admin_user, "credit_source": "team"}
 
@@ -164,6 +183,9 @@ async def run_performance(body: PerformanceTestConfig, current_user=Depends(get_
         raise HTTPException(503, f"JMeter not available at configured path: {settings.JMETER_PATH}")
 
     db = get_db()
+    plan_snapshot = await get_active_plan_snapshot(db, str(current_user["_id"]))
+    if str(body.credit_source or "").lower() != "team":
+        require_tool_access(plan_snapshot.get("active_plan"), "performance")
     run_id = new_run_id()
     cost = estimate_performance_cost(body)
     billing = await resolve_performance_billing(

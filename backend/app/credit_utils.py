@@ -1,9 +1,11 @@
 DEFAULT_SCAN_CREDITS = 500
-ALLOCATION_BUCKETS = ("codescan", "performance", "security", "helios")
+ALLOCATION_BUCKETS = ("codescan", "codepulse", "supplylens", "performance", "security", "helios")
 DEFAULT_ALLOCATION_RATIOS = {
-    "codescan": 0.45,
-    "performance": 0.3,
-    "security": 0.15,
+    "codescan": 0.28,
+    "codepulse": 0.16,
+    "supplylens": 0.14,
+    "performance": 0.2,
+    "security": 0.12,
     "helios": 0.1,
 }
 
@@ -26,8 +28,12 @@ def normalize_credit_allocations(raw_allocations, total_credits: int) -> dict:
     normalized = {bucket: 0 for bucket in ALLOCATION_BUCKETS}
 
     if isinstance(raw_allocations, dict):
+        missing_buckets = {bucket for bucket in ALLOCATION_BUCKETS if bucket not in raw_allocations}
         for bucket in ALLOCATION_BUCKETS:
-            normalized[bucket] = coerce_non_negative_int(raw_allocations.get(bucket), 0)
+            if bucket in raw_allocations:
+                normalized[bucket] = coerce_non_negative_int(raw_allocations.get(bucket), 0)
+            elif missing_buckets:
+                normalized[bucket] = int(total_credits * DEFAULT_ALLOCATION_RATIOS.get(bucket, 0))
     else:
         distributed = 0
         for index, bucket in enumerate(ALLOCATION_BUCKETS):
